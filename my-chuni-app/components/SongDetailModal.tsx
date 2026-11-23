@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import type { SongItem, ChartScore, DiffKey } from "../lib/types";
 import { getProxyUrl } from "../lib/proxy";
 import { SONG_ALIASES, ARTIST_ALIASES } from "../lib/koreanSearch";
@@ -66,6 +66,7 @@ export default function SongDetailModal({
 }: SongDetailModalProps) {
   const [copied, setCopied] = useState(false);
   const [sdvxCopied, setSdvxCopied] = useState(false);
+  const [imgError, setImgError] = useState(false);
   const [activeDiff, setActiveDiff] = useState<DiffKey>(() => {
     if (initialDiff) {
       const upper = initialDiff.toUpperCase();
@@ -77,6 +78,11 @@ export default function SongDetailModal({
     }
     return "MAS";
   });
+
+  useEffect(() => {
+    setImgError(false);
+    setSdvxCopied(false);
+  }, [song?.id, song?.img, song?.title]);
 
   if (!isOpen || !song) return null;
 
@@ -124,7 +130,7 @@ export default function SongDetailModal({
         {/* 1. 상단 악곡 헤더 정보 */}
         <div className="flex gap-4 sm:gap-5 items-start mb-6">
           <div className="w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-2xl overflow-hidden bg-zinc-100 dark:bg-zinc-800 border-2 border-zinc-200 dark:border-zinc-700/80 shadow-md">
-            {song.img ? (
+            {song.img && !imgError ? (
               <img
                 src={getProxyUrl(
                   `https://chunithm-net-eng.com/mobile/img/${song.img}.jpg`
@@ -132,6 +138,7 @@ export default function SongDetailModal({
                 crossOrigin="anonymous"
                 alt={song.title}
                 className="w-full h-full object-cover"
+                onError={() => setImgError(true)}
               />
             ) : (
               <div className="w-full h-full flex items-center justify-center text-3xl font-bold text-zinc-400">
@@ -301,9 +308,9 @@ export default function SongDetailModal({
             </span>
           </h4>
 
-          {/* YouTube @chunithm_humen 채널 내부 검색 (곡명으로 채널 내 직접 검색) */}
+          {/* YouTube @chunithm_humen 채널 내부 검색 (난이도 없이 곡명으로 채널 내 직접 검색) */}
           <a
-            href={getYoutubeHumenVideoUrl(song.title, currentDiffName)}
+            href={getYoutubeHumenVideoUrl(song.title)}
             target="_blank"
             rel="noreferrer"
             className="flex items-center justify-between p-3 rounded-2xl bg-linear-to-r from-red-600/10 hover:from-red-600/20 to-red-500/5 dark:from-red-950/40 dark:hover:from-red-900/40 border border-red-500/30 hover:border-red-500/60 transition group cursor-pointer"
@@ -317,7 +324,7 @@ export default function SongDetailModal({
                   YouTube 채보 영상 (@chunithm_humen)
                 </span>
                 <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                  チュウニズム譜面保管所 채널 내 &quot;{song.title.length > 20 ? song.title.substring(0, 20) + "…" : song.title}&quot; 검색
+                  チュウニズム譜面保管所 채널 내 &quot;{song.title.length > 25 ? song.title.substring(0, 25) + "…" : song.title}&quot; 검색
                 </span>
               </div>
             </div>
@@ -326,17 +333,18 @@ export default function SongDetailModal({
             </span>
           </a>
 
-          {/* SDVX.in 채보 시트 확인 (곡명 클립보드 복사 후 sdvx.in 열기) */}
-          <button
-            onClick={async () => {
+          {/* SDVX.in 채보 시트 확인 (곡명 클립보드 복사 + sdvx.in 새 탭 즉시 이동) */}
+          <a
+            href={SDVX_BASE_URL}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => {
               try {
-                await navigator.clipboard.writeText(song.title);
+                navigator.clipboard.writeText(song.title);
                 setSdvxCopied(true);
                 setTimeout(() => setSdvxCopied(false), 3000);
-                window.open(SDVX_BASE_URL, "_blank", "noreferrer");
               } catch (e) {
                 console.error("곡명 복사 실패:", e);
-                window.open(SDVX_BASE_URL, "_blank", "noreferrer");
               }
             }}
             className="w-full flex items-center justify-between p-3 rounded-2xl bg-linear-to-r from-indigo-600/10 hover:from-indigo-600/20 to-purple-500/5 dark:from-indigo-950/40 dark:hover:from-indigo-900/40 border border-indigo-500/30 hover:border-indigo-500/60 transition group cursor-pointer text-left"
@@ -351,15 +359,15 @@ export default function SongDetailModal({
                 </span>
                 <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
                   {sdvxCopied
-                    ? "sdvx.in 검색창에 붙여넣기(Ctrl+V)하세요"
-                    : "곡명을 복사한 후 sdvx.in 검색창에 붙여넣기하여 보면 확인"}
+                    ? "열린 sdvx.in 검색창에 붙여넣기(Ctrl+V)하세요"
+                    : "곡명 자동 복사 후 sdvx.in 이동 (검색창에 붙여넣기)"}
                 </span>
               </div>
             </div>
             <span className="text-xs font-bold text-indigo-500 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-500/30 shrink-0">
-              {sdvxCopied ? "복사됨 ✓" : "복사 & 열기 ↗"}
+              {sdvxCopied ? "복사됨 ✓" : "복사 & 이동 ↗"}
             </span>
-          </button>
+          </a>
         </div>
 
         {/* 5. 모달 하단 보조 액션들 */}
