@@ -1,58 +1,37 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import Link from "next/link";
-import { onAuthStateChanged } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
 
-import { auth, db } from "../../firebase";
 import { useDarkMode } from "../../hooks/useDarkMode";
+import { useSongDB } from "../../hooks/useSongDB";
+import { usePlayerData } from "../../hooks/usePlayerData";
 import {
   getConstant,
-  calculateTrackRating,
   calculateAverageRating,
   getScoreRank,
   getRatingTier,
 } from "../../lib/rating";
-import rawSongDB from "../../data/chunimaru_db.json";
-import type { PlayerData, ChartScore, SongItem } from "../../lib/types";
+import type { ChartScore } from "../../lib/types";
 import Footer from "../../components/Footer";
 import BottomNav from "../../components/BottomNav";
 
+type StatsScope = "rating" | "all";
+
 export default function StatsPage() {
-  const [playerData, setPlayerData] = useState<PlayerData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [scope, setScope] = useState<StatsScope>("rating");
   const { isDarkMode, toggleDarkMode } = useDarkMode();
+  const { songs: allSongs, version: dbVersion, meta: dbMeta } = useSongDB();
+  const { playerData, scoreIndex, loading } = usePlayerData();
 
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        try {
-          const docSnap = await getDoc(doc(db, "users", user.uid));
-          if (docSnap.exists()) {
-            setPlayerData(docSnap.data() as PlayerData);
-          }
-        } catch (e) {
-          console.error("데이터 로드 에러:", e);
-        }
-      }
-      setLoading(false);
-    });
-    return () => unsubscribe();
-  }, []);
-
-  // 전체 악곡 DB 통계
-  const allSongs: SongItem[] = useMemo(() => {
-    return Array.isArray(rawSongDB)
-      ? (rawSongDB as any)
-      : (rawSongDB as any).songs || [];
-  }, []);
-
-  // 유저의 전체 플레이 곡 (Best 30 + New 20)
+  // 선택된 범위의 플레이 곡
   const userSongs: ChartScore[] = useMemo(() => {
     if (!playerData) return [];
+    if (scope === "all") {
+      return scoreIndex.allPlayed;
+    }
     return [...(playerData.best || []), ...(playerData.new || [])];
-  }, [playerData]);
+  }, [playerData, scope, scoreIndex]);
 
   // 유저 성과 지표 계산
   const stats = useMemo(() => {
@@ -120,7 +99,22 @@ export default function StatsPage() {
       rankCounts,
       genreCounts,
     };
-  }, [userSongs, allSongs]);
+  }, [userSongs, allSongs, dbVersion]);
+
+  const maxDbConst = useMemo(() => {
+    let maxC = 0;
+    let chartCount = 0;
+    for (const s of allSongs) {
+      if (!s.charts) continue;
+      for (const c of Object.values(s.charts)) {
+        if (c) {
+          chartCount++;
+          if (c.const && c.const > maxC) maxC = c.const;
+        }
+      }
+    }
+    return { maxC, chartCount };
+  }, [allSongs]);
 
   const ratingTier = useMemo(() => {
     return getRatingTier(playerData?.rating || 0);
@@ -189,14 +183,41 @@ export default function StatsPage() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 py-6 sm:py-8">
-        <div className="mb-6">
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight mb-2">
-            플레이어 및 서비스 종합 통계
-          </h1>
-          <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
-            CHUNITHM SHIFT에 등록된 플레이어 성과 지표와 전체 CHUNITHM 악곡 데이터베이스 통계를 한눈에 확인하세요.
-          </p>
+      <main className="max-w-7xl mx-auto w-full px-4 py-6 sm:py-8">
+        <div className="mb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight mb-2">
+              플레이어 및 서비스 종합 통계
+            </h1>
+            <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
+              CHUNITHM SHIFT에 등록된 플레이어 성과 지표와 전체 CHUNITHM 악곡 데이터베이스 통계를 한눈에 확인하세요.
+            </p>
+          </div>
+
+          {playerData && (
+            <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-900 p-1 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 self-start sm:self-auto">
+              <button
+                onClick={() => setScope("rating")}
+                className={`px-3 py-1.5 text-xs font-black rounded-lg transition cursor-pointer ${
+                  scope === "rating"
+                    ? "bg-white dark:bg-zinc-800 text-sky-600 dark:text-sky-400 shadow-xs"
+                    : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+                }`}
+              >
+                레이팅 대상 (B30+N20)
+              </button>
+              <button
+                onClick={() => setScope("all")}
+                className={`px-3 py-1.5 text-xs font-black rounded-lg transition cursor-pointer ${
+                  scope === "all"
+                    ? "bg-emerald-600 text-white shadow-xs"
+                    : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+                }`}
+              >
+                전체 플레이 기록 ({scoreIndex.allPlayed.length.toLocaleString()})
+              </button>
+            </div>
+          )}
         </div>
 
         {loading ? (
@@ -250,7 +271,7 @@ export default function StatsPage() {
                   </span>
                 </div>
                 <span className="text-[11px] text-zinc-400 font-semibold">
-                  수집 악곡: {stats.totalSongs}곡 (Best 30 + New 20)
+                  수집 악곡: {stats.totalSongs.toLocaleString()}개 채보 ({scope === "all" ? "전체 기록" : "Best 30 + New 20"})
                 </span>
               </div>
 
@@ -263,7 +284,7 @@ export default function StatsPage() {
                     {stats.avgConst}
                   </div>
                   <span className="text-[10px] font-bold text-zinc-400 inline-block mt-1">
-                    Best/New 대상곡 기준
+                    {scope === "all" ? "전체 플레이 채보 기준" : "Best/New 대상곡 기준"}
                   </span>
                 </div>
                 <span className="text-[11px] text-zinc-400 font-semibold">
@@ -298,7 +319,9 @@ export default function StatsPage() {
               <div className="p-6 rounded-2xl bg-white/80 dark:bg-zinc-900/80 backdrop-blur-sm border border-zinc-200/90 dark:border-zinc-800/90 shadow-sm">
                 <h3 className="text-base font-black mb-4 flex items-center justify-between">
                   <span>달성 랭크 분포 (Rank Distribution)</span>
-                  <span className="text-xs text-zinc-400 font-bold">Best 50 기준</span>
+                  <span className="text-xs text-zinc-400 font-bold">
+                    {scope === "all" ? `전체 ${stats.totalSongs}채보 기준` : "Best 50 기준"}
+                  </span>
                 </h3>
 
                 <div className="space-y-3">
@@ -388,19 +411,19 @@ export default function StatsPage() {
                 <div className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200/60 dark:border-zinc-800/60">
                   <span className="text-[10px] font-bold text-zinc-400 uppercase">총 채보 수</span>
                   <div className="text-2xl font-black text-sky-500 mt-1">
-                    {(allSongs.length * 4.2).toFixed(0).toLocaleString()}+
+                    {maxDbConst.chartCount.toLocaleString()}
                   </div>
                 </div>
                 <div className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200/60 dark:border-zinc-800/60">
-                  <span className="text-[10px] font-bold text-zinc-400 uppercase">최고 레벨</span>
+                  <span className="text-[10px] font-bold text-zinc-400 uppercase">최고 상수</span>
                   <div className="text-2xl font-black text-purple-500 mt-1">
-                    Level 15.4
+                    Level {maxDbConst.maxC > 0 ? maxDbConst.maxC.toFixed(1) : "15.7"}
                   </div>
                 </div>
                 <div className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200/60 dark:border-zinc-800/60">
                   <span className="text-[10px] font-bold text-zinc-400 uppercase">지원 버전</span>
                   <div className="text-2xl font-black text-amber-500 mt-1">
-                    {(rawSongDB as any).gameVersion || "Mate"}
+                    {dbMeta.gameVersion || "Mate"}
                   </div>
                 </div>
               </div>

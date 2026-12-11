@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import type { SongItem, ChartScore, DiffKey } from "../lib/types";
 import { getProxyUrl } from "../lib/proxy";
 import { SONG_ALIASES, ARTIST_ALIASES } from "../lib/koreanSearch";
-import { getScoreRank, calculateTrackRating } from "../lib/rating";
+import { getScoreRank, calculateTrackRating, toDiffKey } from "../lib/rating";
 import {
   getYoutubeHumenVideoUrl,
   SDVX_BASE_URL,
@@ -16,6 +16,8 @@ interface SongDetailModalProps {
   onClose: () => void;
   song: SongItem | null;
   userScore?: ChartScore | null;
+  userScores?: Partial<Record<DiffKey, ChartScore>>;
+  hasSyncedData?: boolean;
   initialDiff?: string;
 }
 
@@ -57,37 +59,73 @@ const diffColorMap: Record<
 
 const diffOrder: DiffKey[] = ["BAS", "ADV", "EXP", "MAS", "ULT"];
 
+function getNextRankGap(score: number): string {
+  if (score >= 1009000) return "SSS+ 달성! ✨";
+  if (score >= 1007500) return `SSS+까지 -${(1009000 - score).toLocaleString()}점`;
+  if (score >= 1005000) return `SSS까지 -${(1007500 - score).toLocaleString()}점`;
+  if (score >= 1000000) return `SS+까지 -${(1005000 - score).toLocaleString()}점`;
+  if (score >= 990000) return `SS까지 -${(1000000 - score).toLocaleString()}점`;
+  if (score >= 975000) return `S+까지 -${(990000 - score).toLocaleString()}점`;
+  return `S까지 -${(975000 - score).toLocaleString()}점`;
+}
+
 export default function SongDetailModal({
   isOpen,
   onClose,
   song,
   userScore,
+  userScores,
+  hasSyncedData,
   initialDiff,
 }: SongDetailModalProps) {
   const [copied, setCopied] = useState(false);
   const [sdvxCopied, setSdvxCopied] = useState(false);
-  const [imgError, setImgError] = useState(false);
-  const [activeDiff, setActiveDiff] = useState<DiffKey>(() => {
-    if (initialDiff) {
-      const upper = initialDiff.toUpperCase();
-      if (upper.startsWith("BAS")) return "BAS";
-      if (upper.startsWith("ADV")) return "ADV";
-      if (upper.startsWith("EXP")) return "EXP";
-      if (upper.startsWith("MAS")) return "MAS";
-      if (upper.startsWith("ULT")) return "ULT";
+  const [imgStage, setImgStage] = useState<number>(0);
+
+  const resolveDefaultDiff = (): DiffKey => {
+    const parsedInitial = toDiffKey(initialDiff);
+    if (parsedInitial) {
+      if (!song?.charts || song.charts[parsedInitial] || (userScore && toDiffKey(userScore.difficulty) === parsedInitial)) {
+        return parsedInitial;
+      }
     }
+    if (userScores?.ULT) return "ULT";
+    if (userScores?.MAS) return "MAS";
+    if (song?.charts?.MAS) return "MAS";
+    if (song?.charts?.EXP) return "EXP";
     return "MAS";
-  });
+  };
+
+  const [activeDiff, setActiveDiff] = useState<DiffKey>(resolveDefaultDiff);
 
   useEffect(() => {
-    setImgError(false);
+    setImgStage(0);
     setSdvxCopied(false);
-  }, [song?.id, song?.img, song?.title]);
+    setActiveDiff(resolveDefaultDiff());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, song?.idx, song?.title, initialDiff]);
 
   if (!isOpen || !song) return null;
 
   const currentChart = song.charts ? song.charts[activeDiff] : null;
   const currentDiffName = diffColorMap[activeDiff]?.name || activeDiff;
+
+  const activeUserScore: ChartScore | null =
+    (userScores && userScores[activeDiff]) ||
+    (userScore && toDiffKey(userScore.difficulty) === activeDiff ? userScore : null);
+
+  const playedDiffCount = userScores
+    ? Object.values(userScores).filter((s) => s && s.score > 0).length
+    : activeUserScore
+    ? 1
+    : 0;
+
+  const jacketSrc =
+    song.img && imgStage === 0
+      ? getProxyUrl(`https://chunithm-net-eng.com/mobile/img/${song.img}.jpg`)
+      : song.img && imgStage === 1
+      ? getProxyUrl(`https://chunimaru.fuwamofu.net/imgs/jackets/${song.img}.webp`)
+      : null;
 
   const handleCopyTitle = async () => {
     try {
@@ -103,10 +141,16 @@ export default function SongDetailModal({
   const artistAliases = ARTIST_ALIASES[song.artist];
 
   // 유저 점수 정보 파싱
-  const scoreRankInfo = userScore ? getScoreRank(userScore.score) : null;
+  const scoreRankInfo = activeUserScore ? getScoreRank(activeUserScore.score) : null;
+  const activeConstant =
+    currentChart?.const && currentChart.const > 0
+      ? currentChart.const
+      : currentChart?.level && currentChart.level > 0
+      ? currentChart.level
+      : null;
   const userTrackRating =
-    userScore && currentChart?.const
-      ? calculateTrackRating(currentChart.const, userScore.score)
+    activeUserScore && activeConstant
+      ? calculateTrackRating(activeConstant, activeUserScore.score)
       : null;
 
   return (
@@ -130,15 +174,13 @@ export default function SongDetailModal({
         {/* 1. 상단 악곡 헤더 정보 */}
         <div className="flex gap-4 sm:gap-5 items-start mb-6">
           <div className="w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-2xl overflow-hidden bg-zinc-100 dark:bg-zinc-800 border-2 border-zinc-200 dark:border-zinc-700/80 shadow-md">
-            {song.img && !imgError ? (
+            {jacketSrc && imgStage < 2 ? (
               <img
-                src={getProxyUrl(
-                  `https://chunithm-net-eng.com/mobile/img/${song.img}.jpg`
-                )}
+                src={jacketSrc}
                 crossOrigin="anonymous"
                 alt={song.title}
                 className="w-full h-full object-cover"
-                onError={() => setImgError(true)}
+                onError={() => setImgStage((prev) => prev + 1)}
               />
             ) : (
               <div className="w-full h-full flex items-center justify-center text-3xl font-bold text-zinc-400">
@@ -184,16 +226,16 @@ export default function SongDetailModal({
           </div>
         </div>
 
-        {/* 2. 유저 기록 (있는 경우) */}
-        {userScore && (
-          <div className="mb-5 p-3.5 rounded-2xl bg-linear-to-r from-sky-500/10 via-indigo-500/10 to-purple-500/10 border border-sky-500/20 dark:border-sky-500/30 flex items-center justify-between">
-            <div className="flex flex-col">
+        {/* 2. 유저 기록 (선택된 난이도 기준) */}
+        {activeUserScore ? (
+          <div className="mb-5 p-3.5 rounded-2xl bg-linear-to-r from-sky-500/10 via-indigo-500/10 to-purple-500/10 border border-sky-500/20 dark:border-sky-500/30 flex items-center justify-between gap-3">
+            <div className="flex flex-col min-w-0">
               <span className="text-[10px] font-black uppercase tracking-wider text-sky-500">
-                내 플레이 성과 ({userScore.difficulty})
+                내 플레이 성과 ({currentDiffName})
               </span>
-              <div className="flex items-baseline gap-2 mt-0.5">
+              <div className="flex items-baseline gap-2 mt-0.5 flex-wrap">
                 <span className="text-xl font-mono font-black text-zinc-900 dark:text-white">
-                  {userScore.score.toLocaleString()}
+                  {activeUserScore.score.toLocaleString()}
                 </span>
                 {scoreRankInfo && (
                   <span
@@ -202,20 +244,28 @@ export default function SongDetailModal({
                     {scoreRankInfo.rank}
                   </span>
                 )}
-                {userScore.isAllJustice ? (
+                {activeUserScore.isAllJustice ? (
                   <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-linear-to-r from-amber-400 to-yellow-300 text-zinc-950">
                     ALL JUSTICE
                   </span>
-                ) : userScore.isFullCombo ? (
+                ) : activeUserScore.isFullCombo ? (
                   <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-500 text-white">
                     FULL COMBO
                   </span>
                 ) : null}
+                {(activeUserScore.fullChainLv || 0) > 0 && (
+                  <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-indigo-500 text-white">
+                    CHAIN {activeUserScore.fullChainLv === 2 ? "GOLD" : "PLAT"}
+                  </span>
+                )}
               </div>
+              <span className="text-[10px] font-semibold text-zinc-500 dark:text-zinc-400 mt-1">
+                {getNextRankGap(activeUserScore.score)}
+              </span>
             </div>
 
             {userTrackRating != null && (
-              <div className="text-right">
+              <div className="text-right shrink-0">
                 <span className="text-[9px] font-bold text-zinc-400 block">
                   단일 레이팅
                 </span>
@@ -225,7 +275,16 @@ export default function SongDetailModal({
               </div>
             )}
           </div>
-        )}
+        ) : hasSyncedData ? (
+          <div className="mb-5 p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-950/60 border border-dashed border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+            <span>선택한 난이도({currentDiffName})의 플레이 기록이 없습니다.</span>
+            {playedDiffCount > 0 && (
+              <span className="text-[11px] font-bold text-sky-500 shrink-0 ml-2">
+                다른 난이도 탭에서 확인 ↗
+              </span>
+            )}
+          </div>
+        ) : null}
 
         {/* 3. 난이도 선택 탭 및 상수 정보 */}
         <div className="mb-5">
@@ -243,6 +302,8 @@ export default function SongDetailModal({
               const chart = song.charts ? song.charts[diff] : null;
               const isSelected = activeDiff === diff;
               const style = diffColorMap[diff];
+              const diffScore = userScores ? userScores[diff] : (userScore && toDiffKey(userScore.difficulty) === diff ? userScore : undefined);
+              const diffRank = diffScore ? getScoreRank(diffScore.score) : null;
 
               if (!chart && diff === "ULT") {
                 return (
@@ -260,7 +321,7 @@ export default function SongDetailModal({
                 <button
                   key={diff}
                   onClick={() => setActiveDiff(diff)}
-                  className={`p-2 rounded-xl text-center transition-all cursor-pointer border ${
+                  className={`p-2 rounded-xl text-center transition-all cursor-pointer border relative ${
                     isSelected
                       ? `${style.border} ring-2 ring-sky-500/50 dark:ring-sky-400/50 bg-zinc-100 dark:bg-zinc-800`
                       : "border-zinc-200/80 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 hover:bg-zinc-100 dark:hover:bg-zinc-800/60"
@@ -277,13 +338,25 @@ export default function SongDetailModal({
                   <div className="text-[9px] font-semibold text-zinc-400 mt-0.5">
                     {chart?.levelDisplay || "-"}
                   </div>
+                  {diffRank && (
+                    <div className="mt-1 flex items-center justify-center gap-0.5">
+                      <span className={`text-[8px] font-black px-1 py-0.2 rounded ${diffRank.badgeBg}`}>
+                        {diffRank.rank}
+                      </span>
+                      {diffScore?.isAllJustice ? (
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400" title="All Justice" />
+                      ) : diffScore?.isFullCombo ? (
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="Full Combo" />
+                      ) : null}
+                    </div>
+                  )}
                 </button>
               );
             })}
           </div>
 
           {currentChart && (
-            <div className="mt-2.5 p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950/50 border border-zinc-200/60 dark:border-zinc-800/60 flex items-center justify-between text-xs font-mono">
+            <div className="mt-2.5 p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950/50 border border-zinc-200/60 dark:border-zinc-800/60 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs font-mono">
               <span className="text-zinc-500">
                 표기 레벨: <strong className="text-zinc-900 dark:text-white">{currentChart.levelDisplay || "-"}</strong>
               </span>
@@ -293,6 +366,11 @@ export default function SongDetailModal({
               {currentChart.maxCombo ? (
                 <span className="text-zinc-500">
                   총 노트 수: <strong className="text-zinc-900 dark:text-white">{currentChart.maxCombo.toLocaleString()}</strong>
+                </span>
+              ) : null}
+              {currentChart.designer ? (
+                <span className="text-zinc-500 font-sans text-[11px] w-full pt-1 border-t border-zinc-200/50 dark:border-zinc-800/50">
+                  노트 디자이너: <strong className="text-zinc-700 dark:text-zinc-300">{currentChart.designer}</strong>
                 </span>
               ) : null}
             </div>

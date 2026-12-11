@@ -1,12 +1,12 @@
 {
   "format": "chunimaru-songdb",
   "formatVersion": 1,
-  "generatedAt": "2026-11-02T00:09:44+00:00",
+  "generatedAt": "2026-12-06T21:34:25+00:00",
   "server": "intl",
   "gameVersion": "Mate",
   "newSongCutoff": "2026-10-22",
-  "songCount": 1594,
-  "chartCount": 6481,
+  "songCount": 1604,
+  "chartCount": 6523,
   "difficulties": [
     "BAS",
     "ADV",
@@ -463,6 +463,15 @@
           "maxCombo": 1710,
           "isConstUnknown": false,
           "designer": "ぴちネコ",
+          "bpm": 252
+        },
+        "ULT": {
+          "level": 14,
+          "levelDisplay": "14",
+          "const": 14,
+          "maxCombo": 1772,
+          "isConstUnknown": false,
+          "designer": "ロシェ＠ペンギン",
           "bpm": 252
         }
       },
@@ -21185,6 +21194,15 @@
           "maxCombo": 1630,
           "isConstUnknown": false,
           "designer": "エメリャルド",
+          "bpm": 205
+        },
+        "ULT": {
+          "level": 14,
+          "levelDisplay": "14",
+          "const": 14.4,
+          "maxCombo": 2111,
+          "isConstUnknown": false,
+          "designer": "継ぎ接ぎ狂ったじゃこレモン",
           "bpm": 205
         }
       },
@@ -85829,6 +85847,540 @@
         }
       },
       "sortName": "チユウニヘンキンノテウマヒタリシタヨリアイヲコメテ"
+    },
+    {
+      "idx": 3031,
+      "id": "シャオシャオ蘭々♪",
+      "title": "シャオシャオ蘭々♪",
+      "artist": "いずれ菖蒲か杜若",
+      "genre": "POPS&ANIME",
+      "bpm": 170,
+      "release": "2026-12-03",
+      "releaseVersion": "CHUNITHM MATE",
+      "releaseVersionValue": "21",
+      "isNew": true,
+      "img": "22e49ceacc2f334c",
+      "jacket": "https://chunimaru.fuwamofu.net/imgs/jackets/22e49ceacc2f334c.webp",
+      "charts": {
+        "BAS": {
+          "level": 3,
+          "levelDisplay": "3",
+          "const": 3,
+          "maxCombo": 550,
+          "isConstUnknown": false,
+          "designer": "イノシカ提灯",
+          "bpm": 168
+        },
+        "ADV": {
+          "level": 6,
+          "levelDisplay": "6",
+          "const": 6,
+          "maxCombo": 974,
+          "isConstUnknown": false,
+          "designer": "ロシェ＠ペンギン",
+          "bpm": 168
+        },
+        "EXP": {
+          "level": 9,
+          "levelDisplay": "9",
+          "const": 9,
+          "maxCombo": 1215,
+          "isConstUnknown": false,
+          "designer": "イノシカ提灯",
+          "bpm": 168
+        },
+        "MAS": {
+          "level": 13,
+          "levelDisplay": "13",
+          "const": 13,
+          "maxCombo": 2259,
+          "isConstUnknown": false,
+          "designer": "みぞれヤナギ",
+          "bpm": 168
+        }
+      },
+      "sortName": "シヤオシヤオランラン",
+      "work": "にじさんじ"
+    },
+    {
+      "idx": 3032,
+      "id": "偉大なる悪魔は実は大天使パトラちゃん様なのだ！",
+      "title": "偉大なる悪魔は実は大天使パトラちゃん様なのだ！",
+      "artist": "周防パトラ",
+      "genre": "POPS&ANIME",
+      "bpm": 195,
+      "release": "2026-12-03",
+      "releaseVersion": "CHUNITHM MATE",
+      "releaseVersionValue": "21",
+      "isNew": true,
+      "img": "3aae93089e19306d",
+      "jacket": "https://chunimaru.fuwamofu.net/imgs/jackets/3aae93089e19306d.webp",
+      "charts": {
+        "BAS": {
+          "level": 3,
+          "levelDisplay": "3",
+          "const": 3,
+          "maxCombo": 576,
+          "isConstUnknown": false,
+          "designer": "イノシカ提灯",
+          "bpm": 195
+        },
+        "ADV": {
+          "level": 7,
+          "levelDisplay": "7",
+          "const": 7,
+          "maxCombo": 1009,
+          "isConstUnknown": false,
+          "designer": "ロシェ＠ペンギン",
+          "bpm": 195
+        },
+        "EXP": {
+          "level": 9.5,
+          "levelDisplay": "9+",
+          "const": 9.5,
+          "maxCombo": 1246,
+          "isConstUnknown": false,
+          "designer": "みぞれヤナギ",
+          "bpm": 195
+        },
+        "MAS": {
+          "level": 13.5,
+          "levelDisplay": "13+",
+          "const": 13.7,
+          "maxCombo": 2452,
+          "isConstUnknown": false,
+          "designer": "むにむにペンギン",
+          "bpm": 195
+        }
+      },
+      "sortName": "イタイナルアクマハシツハタイテンシハトラチヤンサマナノタ",
+      "work": "周防パトラ"
+    },
+    {
+      "idx": 3033,
+      "id": "ウニ",
+      "title": "ウニ",
+      "artist": "Adeliae",
+      "genre": "niconico",
+      "bpm": 186,
+      "release": "2026-12-03",
+      "releaseVersion": "CHUNITHM MATE",
+      "releaseVersionValue": "21",
+      "isNew": true,
+      "img": "4bf33faf916826b0",
+      "jacket": "https://chunimaru.fuwamofu.net/imgs/jackets/4bf33faf916826b0.webp",
+      "charts": {
+        "BAS": {
+          "level": 3,
+          "levelDisplay": "3",
+          "const": 3,
+          "maxCombo": 427,
+          "isConstUnknown": false,
+          "designer": "イノシカ提灯",
+          "bpm": 186
+        },
+        "ADV": {
+          "level": 6,
+          "levelDisplay": "6",
+          "const": 6,
+          "maxCombo": 732,
+          "isConstUnknown": false,
+          "designer": "ロシェ＠ペンギン",
+          "bpm": 186
+        },
+        "EXP": {
+          "level": 10,
+          "levelDisplay": "10",
+          "const": 10.2,
+          "maxCombo": 1105,
+          "isConstUnknown": false,
+          "designer": "ロシェ＠ペンギン",
+          "bpm": 186
+        },
+        "MAS": {
+          "level": 12.5,
+          "levelDisplay": "12+",
+          "const": 12.6,
+          "maxCombo": 1432,
+          "isConstUnknown": false,
+          "designer": "ミニミライト",
+          "bpm": 186
+        }
+      },
+      "sortName": "ウニ"
+    },
+    {
+      "idx": 3034,
+      "id": "ウニの歌(Nanoru Naganai Remix)",
+      "title": "ウニの歌(Nanoru Naganai Remix)",
+      "artist": "作詞・作曲・編曲・ボーカル：周防パトラ　アレンジ：Nanoru Naganai",
+      "genre": "ORIGINAL",
+      "bpm": 250,
+      "release": "2026-12-03",
+      "releaseVersion": "CHUNITHM MATE",
+      "releaseVersionValue": "21",
+      "isNew": true,
+      "img": "cf8515a0679b2c17",
+      "jacket": "https://chunimaru.fuwamofu.net/imgs/jackets/cf8515a0679b2c17.webp",
+      "charts": {
+        "BAS": {
+          "level": 5,
+          "levelDisplay": "5",
+          "const": 5,
+          "maxCombo": 529,
+          "isConstUnknown": false,
+          "designer": "イノシカ提灯",
+          "bpm": 250
+        },
+        "ADV": {
+          "level": 8.5,
+          "levelDisplay": "8+",
+          "const": 8.5,
+          "maxCombo": 978,
+          "isConstUnknown": false,
+          "designer": "ロシェ＠ペンギン",
+          "bpm": 250
+        },
+        "EXP": {
+          "level": 13.5,
+          "levelDisplay": "13+",
+          "const": 13.7,
+          "maxCombo": 1452,
+          "isConstUnknown": false,
+          "designer": "イノシカ提灯",
+          "bpm": 250
+        },
+        "MAS": {
+          "level": 15,
+          "levelDisplay": "15",
+          "const": 15,
+          "maxCombo": 2316,
+          "isConstUnknown": false,
+          "designer": "Jako Remon",
+          "bpm": 250
+        }
+      },
+      "sortName": "ウニノウタNANORUNAGANAIREMIX"
+    },
+    {
+      "idx": 3036,
+      "id": "幕を下ろそう、パレードへ",
+      "title": "幕を下ろそう、パレードへ",
+      "artist": "海茶、多良レイト",
+      "genre": "niconico",
+      "bpm": 146,
+      "release": "2026-12-03",
+      "releaseVersion": "CHUNITHM MATE",
+      "releaseVersionValue": "21",
+      "isNew": true,
+      "img": "ddedc421d38027f8",
+      "jacket": "https://chunimaru.fuwamofu.net/imgs/jackets/ddedc421d38027f8.webp",
+      "charts": {
+        "BAS": {
+          "level": 2,
+          "levelDisplay": "2",
+          "const": 2,
+          "maxCombo": 426,
+          "isConstUnknown": false,
+          "designer": "イノシカ提灯",
+          "bpm": 146
+        },
+        "ADV": {
+          "level": 5,
+          "levelDisplay": "5",
+          "const": 5,
+          "maxCombo": 719,
+          "isConstUnknown": false,
+          "designer": "ロシェ＠ペンギン",
+          "bpm": 146
+        },
+        "EXP": {
+          "level": 9.5,
+          "levelDisplay": "9+",
+          "const": 9.5,
+          "maxCombo": 1180,
+          "isConstUnknown": false,
+          "designer": "イノシカ提灯",
+          "bpm": 146
+        },
+        "MAS": {
+          "level": 13,
+          "levelDisplay": "13",
+          "const": 13,
+          "maxCombo": 1546,
+          "isConstUnknown": false,
+          "designer": "ミニミライト",
+          "bpm": 146
+        }
+      },
+      "sortName": "マクヲオロソウハレウトヘ"
+    },
+    {
+      "idx": 3037,
+      "id": "Ribbon",
+      "title": "Ribbon",
+      "artist": "sabio/高村風太",
+      "genre": "niconico",
+      "bpm": 128,
+      "release": "2026-12-03",
+      "releaseVersion": "CHUNITHM MATE",
+      "releaseVersionValue": "21",
+      "isNew": true,
+      "img": "df8cd2008fa4ae01",
+      "jacket": "https://chunimaru.fuwamofu.net/imgs/jackets/df8cd2008fa4ae01.webp",
+      "charts": {
+        "BAS": {
+          "level": 2,
+          "levelDisplay": "2",
+          "const": 2,
+          "maxCombo": 379,
+          "isConstUnknown": false,
+          "designer": "イノシカ提灯",
+          "bpm": 128
+        },
+        "ADV": {
+          "level": 5,
+          "levelDisplay": "5",
+          "const": 5,
+          "maxCombo": 640,
+          "isConstUnknown": false,
+          "designer": "ロシェ＠ペンギン",
+          "bpm": 128
+        },
+        "EXP": {
+          "level": 10,
+          "levelDisplay": "10",
+          "const": 10.2,
+          "maxCombo": 1049,
+          "isConstUnknown": false,
+          "designer": "ミストルティン",
+          "bpm": 128
+        },
+        "MAS": {
+          "level": 12,
+          "levelDisplay": "12",
+          "const": 12.3,
+          "maxCombo": 1567,
+          "isConstUnknown": false,
+          "designer": "イノシカ提灯",
+          "bpm": 128
+        }
+      },
+      "sortName": "RIBBON"
+    },
+    {
+      "idx": 3038,
+      "id": "On And On!!",
+      "title": "On And On!!",
+      "artist": "ETIA. feat. Jenga",
+      "genre": "VARIETY",
+      "bpm": 170,
+      "release": "2026-12-03",
+      "releaseVersion": "CHUNITHM MATE",
+      "releaseVersionValue": "21",
+      "isNew": true,
+      "img": "6d836ce785ed4dbd",
+      "jacket": "https://chunimaru.fuwamofu.net/imgs/jackets/6d836ce785ed4dbd.webp",
+      "charts": {
+        "BAS": {
+          "level": 3,
+          "levelDisplay": "3",
+          "const": 3,
+          "maxCombo": 392,
+          "isConstUnknown": false,
+          "designer": "イノシカ提灯",
+          "bpm": 170
+        },
+        "ADV": {
+          "level": 8,
+          "levelDisplay": "8",
+          "const": 8,
+          "maxCombo": 834,
+          "isConstUnknown": false,
+          "designer": "ロシェ＠ペンギン",
+          "bpm": 170
+        },
+        "EXP": {
+          "level": 11,
+          "levelDisplay": "11",
+          "const": 11.3,
+          "maxCombo": 1277,
+          "isConstUnknown": false,
+          "designer": "ロシェ＠ペンギン",
+          "bpm": 170
+        },
+        "MAS": {
+          "level": 14.5,
+          "levelDisplay": "14+",
+          "const": 14.8,
+          "maxCombo": 1496,
+          "isConstUnknown": false,
+          "designer": "みぞれヤナギ",
+          "bpm": 170
+        }
+      },
+      "sortName": "ONANDON"
+    },
+    {
+      "idx": 3040,
+      "id": "E.V.E",
+      "title": "E.V.E",
+      "artist": "SOMON",
+      "genre": "VARIETY",
+      "bpm": 158,
+      "release": "2026-12-03",
+      "releaseVersion": "CHUNITHM MATE",
+      "releaseVersionValue": "21",
+      "isNew": true,
+      "img": "01d050269e5adaeb",
+      "jacket": "https://chunimaru.fuwamofu.net/imgs/jackets/01d050269e5adaeb.webp",
+      "charts": {
+        "BAS": {
+          "level": 3,
+          "levelDisplay": "3",
+          "const": 3,
+          "maxCombo": 377,
+          "isConstUnknown": false,
+          "designer": "イノシカ提灯",
+          "bpm": 158
+        },
+        "ADV": {
+          "level": 7.5,
+          "levelDisplay": "7+",
+          "const": 7.5,
+          "maxCombo": 681,
+          "isConstUnknown": false,
+          "designer": "ロシェ＠ペンギン supported by ミストルティン",
+          "bpm": 158
+        },
+        "EXP": {
+          "level": 13.5,
+          "levelDisplay": "13+",
+          "const": 13.7,
+          "maxCombo": 925,
+          "isConstUnknown": false,
+          "designer": "ミストルティン",
+          "bpm": 158
+        },
+        "MAS": {
+          "level": 15,
+          "levelDisplay": "15",
+          "const": 15,
+          "maxCombo": 1333,
+          "isConstUnknown": false,
+          "designer": "Hard-Attacker",
+          "bpm": 158
+        }
+      },
+      "sortName": "EVE"
+    },
+    {
+      "idx": 3041,
+      "id": "Glitch Street",
+      "title": "Glitch Street",
+      "artist": "KARUT「ブルーアーカイブ -Blue Archive-」",
+      "genre": "POPS&ANIME",
+      "bpm": 160,
+      "release": "2026-10-22",
+      "releaseVersion": "CHUNITHM MATE",
+      "releaseVersionValue": "21",
+      "isNew": true,
+      "img": "b867b55593a36114",
+      "jacket": "https://chunimaru.fuwamofu.net/imgs/jackets/b867b55593a36114.webp",
+      "charts": {
+        "BAS": {
+          "level": 3,
+          "levelDisplay": "3",
+          "const": 3,
+          "maxCombo": 358,
+          "isConstUnknown": false,
+          "designer": "イノシカ提灯",
+          "bpm": 160
+        },
+        "ADV": {
+          "level": 6,
+          "levelDisplay": "6",
+          "const": 6,
+          "maxCombo": 750,
+          "isConstUnknown": false,
+          "designer": "ロシェ＠ペンギン",
+          "bpm": 160
+        },
+        "EXP": {
+          "level": 12,
+          "levelDisplay": "12",
+          "const": 12.1,
+          "maxCombo": 1234,
+          "isConstUnknown": false,
+          "designer": "みぞれヤナギ",
+          "bpm": 160
+        },
+        "MAS": {
+          "level": 14.5,
+          "levelDisplay": "14+",
+          "const": 14.5,
+          "maxCombo": 1619,
+          "isConstUnknown": false,
+          "designer": "アミノハバキリ&ミストルティン@生活健康部",
+          "bpm": 160
+        }
+      },
+      "sortName": "GLITCHSTREET",
+      "work": "ブルーアーカイブ -Blue Archive-"
+    },
+    {
+      "idx": 3042,
+      "id": "Bunny Bunny Carrot Carrot",
+      "title": "Bunny Bunny Carrot Carrot",
+      "artist": "Mitsukiyo「ブルーアーカイブ -Blue Archive-」",
+      "genre": "POPS&ANIME",
+      "bpm": 170,
+      "release": "2026-10-22",
+      "releaseVersion": "CHUNITHM MATE",
+      "releaseVersionValue": "21",
+      "isNew": true,
+      "img": "917f92079061817f",
+      "jacket": "https://chunimaru.fuwamofu.net/imgs/jackets/917f92079061817f.webp",
+      "charts": {
+        "BAS": {
+          "level": 3,
+          "levelDisplay": "3",
+          "const": 3,
+          "maxCombo": 354,
+          "isConstUnknown": false,
+          "designer": "イノシカ提灯",
+          "bpm": 170
+        },
+        "ADV": {
+          "level": 6,
+          "levelDisplay": "6",
+          "const": 6,
+          "maxCombo": 705,
+          "isConstUnknown": false,
+          "designer": "ロシェ＠ペンギン",
+          "bpm": 170
+        },
+        "EXP": {
+          "level": 10.5,
+          "levelDisplay": "10+",
+          "const": 10.7,
+          "maxCombo": 1009,
+          "isConstUnknown": false,
+          "designer": "じゃこレモン",
+          "bpm": 170
+        },
+        "MAS": {
+          "level": 14,
+          "levelDisplay": "14",
+          "const": 14,
+          "maxCombo": 1335,
+          "isConstUnknown": false,
+          "designer": "ロシェ＠ペンギン",
+          "bpm": 170
+        }
+      },
+      "sortName": "BUNNYBUNNYCARROTCARROT",
+      "work": "ブルーアーカイブ -Blue Archive-"
     },
     {
       "idx": 3069,

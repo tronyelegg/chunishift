@@ -2,15 +2,17 @@
 
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { onAuthStateChanged } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
-
-import { auth, db } from "../../firebase";
 import { useDarkMode } from "../../hooks/useDarkMode";
-import { getProxyUrl } from "../../lib/proxy";
-import { getScoreRank, getConstant } from "../../lib/rating";
-import rawSongDB from "../../data/chunimaru_db.json";
-import type { PlayerData, ChartScore, SongItem } from "../../lib/types";
+import { useSongDB } from "../../hooks/useSongDB";
+import { usePlayerData } from "../../hooks/usePlayerData";
+import { getJacketUrl } from "../../lib/proxy";
+import { matchSongSearch } from "../../lib/koreanSearch";
+import {
+  getScoreRank,
+  getUserScoreForChart,
+  getUserScoresForSong,
+} from "../../lib/rating";
+import type { ChartScore, SongItem } from "../../lib/types";
 import SongDetailModal from "../../components/SongDetailModal";
 import Footer from "../../components/Footer";
 import BottomNav from "../../components/BottomNav";
@@ -28,6 +30,25 @@ const TARGET_LEVELS = [
   "11",
 ];
 
+type StatusFilter = "ALL" | "PLAYED" | "UNPLAYED" | "SSS_PLUS" | "SSS" | "AJ";
+
+const STATUS_OPTIONS: { key: StatusFilter; label: string }[] = [
+  { key: "ALL", label: "전체" },
+  { key: "PLAYED", label: "플레이한 곡" },
+  { key: "UNPLAYED", label: "미플레이" },
+  { key: "SSS_PLUS", label: "SSS+" },
+  { key: "SSS", label: "SSS 이상" },
+  { key: "AJ", label: "AJ" },
+];
+
+interface LevelChartEntry {
+  song: SongItem;
+  chartConst: number;
+  levelDisplay: string;
+  diff: "MAS" | "ULT" | "EXP";
+  userScore?: ChartScore;
+}
+
 interface LevelSummary {
   levelDisplay: string;
   totalCharts: number;
@@ -36,64 +57,48 @@ interface LevelSummary {
   sssCount: number;
   ajCount: number;
   fcCount: number;
-  songs: {
-    song: SongItem;
-    chartConst: number;
-    diff: "MAS" | "ULT" | "EXP";
-    userScore?: ChartScore;
-  }[];
+  songs: LevelChartEntry[];
+}
+
+function DistJacket({ songId, title }: { songId?: string; title: string }) {
+  const [stage, setStage] = useState(0);
+  useEffect(() => {
+    setStage(0);
+  }, [songId]);
+
+  const src = getJacketUrl(songId, stage);
+  return src && stage < 2 ? (
+    <img
+      src={src}
+      crossOrigin="anonymous"
+      alt={title}
+      className="w-full h-full object-cover"
+      onError={() => setStage((prev) => prev + 1)}
+      loading="lazy"
+    />
+  ) : (
+    <div className="w-full h-full flex items-center justify-center font-bold text-zinc-400">
+      ♪
+    </div>
+  );
 }
 
 export default function LevelDistributionPage() {
-  const [playerData, setPlayerData] = useState<PlayerData | null>(null);
   const [selectedLevel, setSelectedLevel] = useState<string>("14+");
-  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
+  const [searchAllLevels, setSearchAllLevels] = useState<boolean>(true);
   const { isDarkMode, toggleDarkMode } = useDarkMode();
+
+  const { songs: allSongs } = useSongDB();
+  const { playerData, scoreIndex, loading } = usePlayerData();
 
   // 모달 상태
   const [modalSong, setModalSong] = useState<SongItem | null>(null);
   const [modalScore, setModalScore] = useState<ChartScore | null>(null);
   const [modalDiff, setModalDiff] = useState<string>("MAS");
 
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        try {
-          const docSnap = await getDoc(doc(db, "users", user.uid));
-          if (docSnap.exists()) {
-            setPlayerData(docSnap.data() as PlayerData);
-          }
-        } catch (e) {
-          console.error("데이터 로드 에러:", e);
-        }
-      }
-      setLoading(false);
-    });
-    return () => unsubscribe();
-  }, []);
-
-  const allSongs: SongItem[] = useMemo(() => {
-    return Array.isArray(rawSongDB)
-      ? (rawSongDB as any)
-      : (rawSongDB as any).songs || [];
-  }, []);
-
-  // 유저의 플레이 곡 Map (제목+난이도 키)
-  const userScoreMap = useMemo(() => {
-    const map = new Map<string, ChartScore>();
-    if (!playerData) return map;
-
-    const all = [...(playerData.best || []), ...(playerData.new || [])];
-    all.forEach((song) => {
-      map.set(`${song.title}_${song.difficulty}`, song);
-      if (song.idx) {
-        map.set(`${song.idx}_${song.difficulty}`, song);
-      }
-    });
-    return map;
-  }, [playerData]);
-
-  // 각 레벨별 통계 집계 (주로 MASTER, ULTIMA, EXPERT 고난이도 채보 기준)
+  // 각 레벨별 통계 집계 (playerData.score 전체 기록 반영)
   const levelDataMap = useMemo(() => {
     const map: Record<string, LevelSummary> = {};
 
@@ -120,9 +125,9 @@ export default function LevelDistributionPage() {
 
         const lvl = chart.levelDisplay;
         if (map[lvl]) {
-          const fullDiffName = diff === "MAS" ? "Master" : diff === "ULT" ? "Ultima" : "Expert";
-          const userScore = userScoreMap.get(`${song.title}_${fullDiffName}`) ||
-            (song.idx ? userScoreMap.get(`${song.idx}_${fullDiffName}`) : undefined);
+          const userScore = playerData
+            ? getUserScoreForChart(scoreIndex, song, diff)
+            : undefined;
 
           map[lvl].totalCharts++;
           if (userScore) {
@@ -136,6 +141,7 @@ export default function LevelDistributionPage() {
           map[lvl].songs.push({
             song,
             chartConst: chart.const || chart.level || 0,
+            levelDisplay: lvl,
             diff,
             userScore,
           });
@@ -143,15 +149,45 @@ export default function LevelDistributionPage() {
       });
     });
 
-    // 각 레벨별 곡들을 보면 상수 높은순으로 정렬
     Object.values(map).forEach((summary) => {
       summary.songs.sort((a, b) => b.chartConst - a.chartConst);
     });
 
     return map;
-  }, [allSongs, userScoreMap]);
+  }, [allSongs, playerData, scoreIndex]);
 
   const activeLevelSummary = levelDataMap[selectedLevel];
+  const isCrossLevelSearch = searchQuery.trim() !== "" && searchAllLevels;
+
+  // 검색 및 기록 상태 필터링 적용 리스트
+  const displayedChartEntries = useMemo(() => {
+    let source: LevelChartEntry[] = [];
+
+    if (isCrossLevelSearch) {
+      for (const lvl of TARGET_LEVELS) {
+        source.push(...(levelDataMap[lvl]?.songs || []));
+      }
+      source.sort((a, b) => b.chartConst - a.chartConst);
+    } else {
+      source = activeLevelSummary?.songs || [];
+    }
+
+    return source.filter(({ song, userScore }) => {
+      if (searchQuery.trim() !== "" && !matchSongSearch(song, searchQuery)) {
+        return false;
+      }
+
+      if (playerData && statusFilter !== "ALL") {
+        if (statusFilter === "PLAYED" && !userScore) return false;
+        if (statusFilter === "UNPLAYED" && userScore) return false;
+        if (statusFilter === "SSS_PLUS" && (!userScore || userScore.score < 1009000)) return false;
+        if (statusFilter === "SSS" && (!userScore || userScore.score < 1007500)) return false;
+        if (statusFilter === "AJ" && (!userScore || !userScore.isAllJustice)) return false;
+      }
+
+      return true;
+    });
+  }, [isCrossLevelSearch, levelDataMap, activeLevelSummary, searchQuery, statusFilter, playerData]);
 
   return (
     <div className="min-h-screen text-zinc-900 dark:text-zinc-100 font-sans transition-colors duration-300 flex flex-col pb-20 sm:pb-0">
@@ -207,13 +243,20 @@ export default function LevelDistributionPage() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 py-6 sm:py-8">
+      <main className="max-w-7xl mx-auto w-full px-4 py-6 sm:py-8">
         <div className="mb-6">
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight mb-2">
-            레벨별 달성 현황 및 서열표 (Level Distribution)
-          </h1>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
+              레벨별 달성 현황 및 서열표 (Level Distribution)
+            </h1>
+            {playerData && (
+              <span className="text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60">
+                ✓ 전체 플레이 기록 {scoreIndex.allPlayed.length.toLocaleString()}건 반영됨
+              </span>
+            )}
+          </div>
           <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
-            CHUNITHM 각 레벨 구간(11 ~ 15+)별 채보 달성률과 보면 상수별 서열표를 한눈에 파악하세요.
+            CHUNITHM 각 레벨 구간(11 ~ 15+)별 채보 달성률과 보면 상수별 서열표를 확인하고, 곡명으로 내 기록을 바로 검색하세요.
           </p>
         </div>
 
@@ -223,19 +266,24 @@ export default function LevelDistributionPage() {
             <p className="text-zinc-500 font-bold text-sm">레벨별 통계를 집계하고 있습니다...</p>
           </div>
         ) : (
-          <div className="flex flex-col gap-8">
+          <div className="flex flex-col gap-6 sm:gap-8">
             {/* 1. 레벨별 달성률 매트릭스 카드 그리드 (maishift 스타일) */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
               {TARGET_LEVELS.map((lvl) => {
                 const data = levelDataMap[lvl];
-                const isSelected = selectedLevel === lvl;
+                const isSelected = selectedLevel === lvl && !isCrossLevelSearch;
                 const sssPct = data.totalCharts > 0 ? ((data.sssCount / data.totalCharts) * 100).toFixed(0) : "0";
                 const ajPct = data.totalCharts > 0 ? ((data.ajCount / data.totalCharts) * 100).toFixed(0) : "0";
 
                 return (
                   <button
                     key={lvl}
-                    onClick={() => setSelectedLevel(lvl)}
+                    onClick={() => {
+                      setSelectedLevel(lvl);
+                      if (searchQuery.trim() !== "") {
+                        setSearchAllLevels(false);
+                      }
+                    }}
                     className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                       isSelected
                         ? "bg-sky-50 dark:bg-sky-950/40 border-sky-500 shadow-md ring-2 ring-sky-500/30"
@@ -247,7 +295,7 @@ export default function LevelDistributionPage() {
                         Lv. {lvl}
                       </span>
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500">
-                        {data.totalCharts}곡
+                        {data.playedCount}/{data.totalCharts}
                       </span>
                     </div>
 
@@ -280,144 +328,202 @@ export default function LevelDistributionPage() {
               })}
             </div>
 
-            {/* 2. 선택된 레벨의 세부 곡 서열표 (상수 높은순 정렬) */}
+            {/* 2. 선택된 레벨의 세부 곡 서열표 + 곡 검색 & 상태 필터 */}
             {activeLevelSummary && (
-              <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-sm p-6 rounded-2xl border border-zinc-200/90 dark:border-zinc-800/90 shadow-sm">
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-6 pb-4 border-b border-zinc-200 dark:border-zinc-800">
+              <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-sm p-5 sm:p-6 rounded-2xl border border-zinc-200/90 dark:border-zinc-800/90 shadow-sm">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-5 pb-4 border-b border-zinc-200 dark:border-zinc-800">
                   <div>
                     <h2 className="text-xl font-black flex items-center gap-2">
-                      <span className="text-sky-500 font-mono">Lv. {activeLevelSummary.levelDisplay}</span>
+                      <span className="text-sky-500 font-mono">
+                        {isCrossLevelSearch ? "전체 레벨 (Lv.11~15+)" : `Lv. ${activeLevelSummary.levelDisplay}`}
+                      </span>
                       <span>상세 서열표</span>
                     </h2>
                     <p className="text-xs text-zinc-400 mt-1">
-                      총 {activeLevelSummary.totalCharts}개 채보 • 상수 높은순으로 정렬됨 • 본인의 최고 기록이 자동 표시됩니다.
+                      {isCrossLevelSearch
+                        ? `전체 레벨 검색 결과 ${displayedChartEntries.length}개 채보 표시 중`
+                        : `총 ${activeLevelSummary.totalCharts}개 채보 중 ${activeLevelSummary.playedCount}개 플레이 • 상수 높은순 정렬`}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-4 text-xs font-bold">
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-3 h-3 rounded bg-amber-400 inline-block" />
-                      <span>AJ: {activeLevelSummary.ajCount}</span>
-                    </span>
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-3 h-3 rounded bg-yellow-400 inline-block" />
-                      <span>SSS: {activeLevelSummary.sssCount}</span>
-                    </span>
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-3 h-3 rounded bg-zinc-300 dark:bg-zinc-700 inline-block" />
-                      <span>미플레이: {activeLevelSummary.totalCharts - activeLevelSummary.playedCount}</span>
-                    </span>
-                  </div>
+                  {!isCrossLevelSearch && (
+                    <div className="flex items-center gap-4 text-xs font-bold flex-wrap">
+                      <span className="flex items-center gap-1.5">
+                        <span className="w-3 h-3 rounded bg-amber-400 inline-block" />
+                        <span>AJ: {activeLevelSummary.ajCount}</span>
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="w-3 h-3 rounded bg-yellow-400 inline-block" />
+                        <span>SSS: {activeLevelSummary.sssCount}</span>
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="w-3 h-3 rounded bg-zinc-300 dark:bg-zinc-700 inline-block" />
+                        <span>미플레이: {activeLevelSummary.totalCharts - activeLevelSummary.playedCount}</span>
+                      </span>
+                    </div>
+                  )}
                 </div>
 
-                {/* 서열표 곡 그리드 */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-                  {activeLevelSummary.songs.map(({ song, chartConst, diff, userScore }, index) => {
-                    const isPlayed = !!userScore;
-                    const { rank, badgeBg } = userScore ? getScoreRank(userScore.score) : { rank: "-", badgeBg: "" };
-
-                    return (
-                      <div
-                        key={`${song.id || song.idx}-${diff}-${index}`}
-                        onClick={() => {
-                          setModalSong(song);
-                          setModalScore(userScore || null);
-                          setModalDiff(diff);
-                        }}
-                        className={`flex items-center gap-3 p-3 rounded-xl border transition-all cursor-pointer hover:-translate-y-0.5 hover:shadow-md ${
-                          isPlayed
-                            ? "bg-zinc-50/90 dark:bg-zinc-950/60 border-zinc-200/80 dark:border-zinc-800/80 shadow-xs"
-                            : "bg-white/40 dark:bg-zinc-900/40 border-zinc-200/40 dark:border-zinc-800/40 opacity-70 hover:opacity-100"
-                        }`}
+                {/* 서열표 내 곡 검색 및 기록 필터 */}
+                <div className="flex flex-col md:flex-row gap-3 mb-6">
+                  <div className="relative flex-1">
+                    <div className="absolute inset-y-0 left-3 flex items-center pointer-events-none text-zinc-400 text-sm">
+                      🔍
+                    </div>
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => {
+                        setSearchQuery(e.target.value);
+                        if (e.target.value.trim() === "") {
+                          setSearchAllLevels(true);
+                        }
+                      }}
+                      placeholder="곡명, 작곡가, 한글 통칭(예: 말쿠트, 포세이큰 테일) 검색..."
+                      className="w-full pl-9 pr-9 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 focus:border-sky-500 outline-none text-xs sm:text-sm font-bold transition"
+                    />
+                    {searchQuery && (
+                      <button
+                        onClick={() => setSearchQuery("")}
+                        className="absolute inset-y-0 right-3 flex items-center text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 text-xs cursor-pointer"
                       >
-                        {/* 자켓 이미지 */}
-                        <div className="w-12 h-12 shrink-0 rounded-lg overflow-hidden bg-zinc-200 dark:bg-zinc-800 relative">
-                          {song.img ? (
-                            <img
-                              src={getProxyUrl(
-                                `https://chunithm-net-eng.com/mobile/img/${song.img}.jpg`
-                              )}
-                              crossOrigin="anonymous"
-                              alt={song.title}
-                              className="w-full h-full object-cover"
-                              loading="lazy"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center font-bold text-zinc-400">
-                              ♪
-                            </div>
-                          )}
-                          <span
-                            className={`absolute bottom-0 inset-x-0 text-[7px] text-center font-black text-white ${
-                              diff === "MAS"
-                                ? "bg-purple-600"
-                                : diff === "ULT"
-                                ? "bg-zinc-950 text-amber-400 border-t border-amber-400/50"
-                                : "bg-red-500"
-                            }`}
-                          >
-                            {diff}
-                          </span>
-                        </div>
+                        ✕
+                      </button>
+                    )}
+                  </div>
 
-                        {/* 곡 메타 및 내 성과 */}
-                        <div className="flex-1 min-w-0 flex flex-col justify-between h-12">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-[10px] font-black text-amber-500 font-mono">
-                              상수 {chartConst.toFixed(1)}
-                            </span>
-                            <span className="text-[9px] font-bold text-zinc-400 truncate max-w-[80px]">
-                              {song.genre}
-                            </span>
-                          </div>
+                  {searchQuery.trim() !== "" && (
+                    <button
+                      onClick={() => setSearchAllLevels((prev) => !prev)}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer shrink-0 ${
+                        searchAllLevels
+                          ? "bg-sky-600 text-white border-sky-600"
+                          : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700"
+                      }`}
+                    >
+                      {searchAllLevels ? "✓ 전체 레벨에서 검색 중" : `Lv.${selectedLevel}만 검색`}
+                    </button>
+                  )}
 
-                          <div
-                            title={song.title}
-                            className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate"
-                          >
-                            {song.title}
-                          </div>
-
-                          {/* 내 기록 표시 라인 */}
-                          <div className="flex items-center justify-between mt-auto">
-                            {isPlayed ? (
-                              <>
-                                <span className="text-[10px] font-mono font-bold text-zinc-700 dark:text-zinc-300">
-                                  {userScore.score.toLocaleString()}
-                                </span>
-                                <div className="flex items-center gap-1">
-                                  <span className={`text-[8px] font-black px-1 rounded ${badgeBg}`}>
-                                    {rank}
-                                  </span>
-                                  {userScore.isAllJustice ? (
-                                    <span className="text-[8px] font-black px-1 rounded bg-amber-400 text-zinc-950">
-                                      AJ
-                                    </span>
-                                  ) : userScore.isFullCombo ? (
-                                    <span className="text-[8px] font-black px-1 rounded bg-emerald-500 text-white">
-                                      FC
-                                    </span>
-                                  ) : null}
-                                </div>
-                              </>
-                            ) : (
-                              <span className="text-[10px] text-zinc-400 font-semibold">
-                                아직 플레이 기록 없음
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {playerData && (
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {STATUS_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.key}
+                          onClick={() => setStatusFilter(opt.key)}
+                          className={`px-2.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                            statusFilter === opt.key
+                              ? "bg-emerald-600 text-white shadow-xs"
+                              : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
+
+                {/* 곡 서열 그리드 */}
+                {displayedChartEntries.length === 0 ? (
+                  <div className="text-center py-16 text-zinc-400 text-sm font-bold">
+                    조건에 해당하는 채보가 없습니다.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                    {displayedChartEntries.map(({ song, chartConst, levelDisplay, diff, userScore }, index) => {
+                      const isPlayed = !!userScore;
+                      const { rank, badgeBg } = userScore ? getScoreRank(userScore.score) : { rank: "-", badgeBg: "" };
+
+                      return (
+                        <div
+                          key={`${song.id || song.idx}-${diff}-${levelDisplay}-${index}`}
+                          onClick={() => {
+                            setModalSong(song);
+                            setModalScore(userScore || null);
+                            setModalDiff(diff);
+                          }}
+                          className={`flex items-center gap-3 p-3 rounded-xl border transition-all cursor-pointer hover:-translate-y-0.5 hover:shadow-md ${
+                            isPlayed
+                              ? "bg-zinc-50/90 dark:bg-zinc-950/60 border-zinc-200/80 dark:border-zinc-800/80 shadow-xs"
+                              : "bg-white/40 dark:bg-zinc-900/40 border-zinc-200/40 dark:border-zinc-800/40 opacity-70 hover:opacity-100"
+                          }`}
+                        >
+                          {/* 자켓 이미지 */}
+                          <div className="w-12 h-12 shrink-0 rounded-lg overflow-hidden bg-zinc-200 dark:bg-zinc-800 relative">
+                            <DistJacket songId={song.img} title={song.title} />
+                            <span
+                              className={`absolute bottom-0 inset-x-0 text-[7px] text-center font-black text-white ${
+                                diff === "MAS"
+                                  ? "bg-purple-600"
+                                  : diff === "ULT"
+                                  ? "bg-zinc-950 text-amber-400 border-t border-amber-400/50"
+                                  : "bg-red-500"
+                              }`}
+                            >
+                              {diff}
+                            </span>
+                          </div>
+
+                          {/* 곡 메타 및 내 성과 */}
+                          <div className="flex-1 min-w-0 flex flex-col justify-between h-12">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[10px] font-black text-amber-500 font-mono">
+                                {isCrossLevelSearch ? `Lv.${levelDisplay} · ` : ""}상수 {chartConst.toFixed(1)}
+                              </span>
+                              <span className="text-[9px] font-bold text-zinc-400 truncate max-w-[80px]">
+                                {song.genre}
+                              </span>
+                            </div>
+
+                            <div
+                              title={song.title}
+                              className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate"
+                            >
+                              {song.title}
+                            </div>
+
+                            {/* 내 기록 표시 라인 */}
+                            <div className="flex items-center justify-between mt-auto">
+                              {isPlayed && userScore ? (
+                                <>
+                                  <span className="text-[10px] font-mono font-bold text-zinc-700 dark:text-zinc-300">
+                                    {userScore.score.toLocaleString()}
+                                  </span>
+                                  <div className="flex items-center gap-1">
+                                    <span className={`text-[8px] font-black px-1 rounded ${badgeBg}`}>
+                                      {rank}
+                                    </span>
+                                    {userScore.isAllJustice ? (
+                                      <span className="text-[8px] font-black px-1 rounded bg-amber-400 text-zinc-950">
+                                        AJ
+                                      </span>
+                                    ) : userScore.isFullCombo ? (
+                                      <span className="text-[8px] font-black px-1 rounded bg-emerald-500 text-white">
+                                        FC
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                </>
+                              ) : (
+                                <span className="text-[10px] text-zinc-400 font-semibold">
+                                  아직 플레이 기록 없음
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>
         )}
       </main>
 
-      {/* 곡 상세 모달 (SDVX.in 및 YouTube @chunithm_humen 연동) */}
+      {/* 곡 상세 모달 (SDVX.in 및 YouTube @chunithm_humen 연동 + 전 난이도 기록) */}
       <SongDetailModal
         isOpen={!!modalSong}
         onClose={() => {
@@ -426,6 +532,8 @@ export default function LevelDistributionPage() {
         }}
         song={modalSong}
         userScore={modalScore}
+        userScores={modalSong && playerData ? getUserScoresForSong(scoreIndex, modalSong) : undefined}
+        hasSyncedData={!!playerData}
         initialDiff={modalDiff}
       />
 

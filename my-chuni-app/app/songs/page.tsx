@@ -1,12 +1,19 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useDarkMode } from "../../hooks/useDarkMode";
-import { getProxyUrl } from "../../lib/proxy";
-import { matchSongSearch, SONG_ALIASES, ARTIST_ALIASES } from "../../lib/koreanSearch";
-import rawSongDB from "../../data/chunimaru_db.json";
-import type { SongItem, DiffKey } from "../../lib/types";
+import { useSongDB } from "../../hooks/useSongDB";
+import { usePlayerData } from "../../hooks/usePlayerData";
+import { getJacketUrl } from "../../lib/proxy";
+import { matchSongSearch, SONG_ALIASES } from "../../lib/koreanSearch";
+import {
+  calculateTrackRating,
+  getScoreRank,
+  getUserScoreForChart,
+  getUserScoresForSong,
+} from "../../lib/rating";
+import type { SongItem, DiffKey, ChartScore } from "../../lib/types";
 import SongDetailModal from "../../components/SongDetailModal";
 import Footer from "../../components/Footer";
 import BottomNav from "../../components/BottomNav";
@@ -38,7 +45,24 @@ const ALL_LEVELS = [
 ];
 
 type TargetDiff = "ALL" | "MAS" | "ULT" | "EXP" | "ADV" | "BAS";
-type SortOption = "const_desc" | "const_asc" | "title" | "bpm";
+type SortOption =
+  | "const_desc"
+  | "const_asc"
+  | "title"
+  | "bpm"
+  | "my_rating_desc"
+  | "my_score_desc";
+type RecordFilter = "ALL" | "PLAYED" | "UNPLAYED" | "SSS_PLUS" | "SSS" | "AJ" | "FC";
+
+const RECORD_FILTER_OPTIONS: { key: RecordFilter; label: string }[] = [
+  { key: "ALL", label: "전체" },
+  { key: "PLAYED", label: "플레이한 곡" },
+  { key: "UNPLAYED", label: "미플레이" },
+  { key: "SSS_PLUS", label: "SSS+" },
+  { key: "SSS", label: "SSS 이상" },
+  { key: "AJ", label: "AJ" },
+  { key: "FC", label: "FC 이상" },
+];
 
 const diffColorMap: Record<DiffKey, { bg: string; text: string; label: string }> = {
   BAS: { bg: "bg-emerald-600 text-white", text: "text-emerald-500", label: "BASIC" },
@@ -48,23 +72,75 @@ const diffColorMap: Record<DiffKey, { bg: string; text: string; label: string }>
   ULT: { bg: "bg-zinc-950 text-amber-400 border border-amber-400/60 font-black", text: "text-amber-400", label: "ULTIMA" },
 };
 
+const PRIORITY_DIFFS: DiffKey[] = ["ULT", "MAS", "EXP", "ADV", "BAS"];
+
+function SongJacket({ songId, title }: { songId?: string; title: string }) {
+  const [stage, setStage] = useState(0);
+  useEffect(() => {
+    setStage(0);
+  }, [songId]);
+
+  const src = getJacketUrl(songId, stage);
+  return src && stage < 2 ? (
+    <img
+      src={src}
+      alt={title}
+      crossOrigin="anonymous"
+      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+      onError={() => setStage((prev) => prev + 1)}
+      loading="lazy"
+    />
+  ) : (
+    <div className="w-full h-full flex items-center justify-center text-zinc-400 text-xl font-bold">
+      ♪
+    </div>
+  );
+}
+
 export default function SongsPage() {
   const { isDarkMode, toggleDarkMode } = useDarkMode();
+  const { songs } = useSongDB();
+  const { playerData, scoreIndex } = usePlayerData();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedGenre, setSelectedGenre] = useState("ALL");
   const [selectedLevel, setSelectedLevel] = useState("ALL");
   const [targetDiff, setTargetDiff] = useState<TargetDiff>("MAS");
+  const [recordFilter, setRecordFilter] = useState<RecordFilter>("ALL");
   const [sortOption, setSortOption] = useState<SortOption>("const_desc");
   const [pageLimit, setPageLimit] = useState(36);
   const [selectedSong, setSelectedSong] = useState<SongItem | null>(null);
 
-  // 전체 곡 목록 추출
-  const songs: SongItem[] = useMemo(() => {
-    return Array.isArray(rawSongDB)
-      ? (rawSongDB as any)
-      : (rawSongDB as any).songs || [];
-  }, []);
+  const getRelevantUserScore = useCallback(
+    (song: SongItem): { score: ChartScore; diff: DiffKey; rating: number } | null => {
+      if (!playerData) return null;
+
+      if (targetDiff !== "ALL") {
+        const s = getUserScoreForChart(scoreIndex, song, targetDiff);
+        if (!s || s.score <= 0) return null;
+        const c = song.charts?.[targetDiff]?.const || song.charts?.[targetDiff]?.level || 0;
+        return {
+          score: s,
+          diff: targetDiff,
+          rating: c > 0 ? calculateTrackRating(c, s.score) : 0,
+        };
+      }
+
+      const scores = getUserScoresForSong(scoreIndex, song);
+      let bestPick: { score: ChartScore; diff: DiffKey; rating: number } | null = null;
+      for (const diff of PRIORITY_DIFFS) {
+        const s = scores[diff];
+        if (!s || s.score <= 0) continue;
+        const c = song.charts?.[diff]?.const || song.charts?.[diff]?.level || 0;
+        const rt = c > 0 ? calculateTrackRating(c, s.score) : 0;
+        if (!bestPick || rt > bestPick.rating) {
+          bestPick = { score: s, diff, rating: rt };
+        }
+      }
+      return bestPick;
+    },
+    [playerData, scoreIndex, targetDiff]
+  );
 
   // 필터 및 검색 적용
   const filteredSongs = useMemo(() => {
@@ -80,7 +156,6 @@ export default function SongsPage() {
           const chart = song.charts[targetDiff];
           if (!chart || chart.levelDisplay !== selectedLevel) return false;
         } else {
-          // 어느 한 난이도라도 해당 레벨이 있는지 확인
           const hasLevel = Object.values(song.charts).some(
             (c) => c && c.levelDisplay === selectedLevel
           );
@@ -88,7 +163,18 @@ export default function SongsPage() {
         }
       }
 
-      // 3. 한글/영어/일어 및 음차 통합 검색
+      // 3. 내 기록 필터
+      if (playerData && recordFilter !== "ALL") {
+        const relevant = getRelevantUserScore(song);
+        if (recordFilter === "PLAYED" && !relevant) return false;
+        if (recordFilter === "UNPLAYED" && relevant) return false;
+        if (recordFilter === "SSS_PLUS" && (!relevant || relevant.score.score < 1009000)) return false;
+        if (recordFilter === "SSS" && (!relevant || relevant.score.score < 1007500)) return false;
+        if (recordFilter === "AJ" && (!relevant || !relevant.score.isAllJustice)) return false;
+        if (recordFilter === "FC" && (!relevant || (!relevant.score.isFullCombo && !relevant.score.isAllJustice))) return false;
+      }
+
+      // 4. 한글/영어/일어 및 음차 통합 검색
       if (searchQuery.trim() !== "") {
         if (!matchSongSearch(song, searchQuery)) {
           return false;
@@ -97,7 +183,7 @@ export default function SongsPage() {
 
       return true;
     });
-  }, [songs, selectedGenre, selectedLevel, targetDiff, searchQuery]);
+  }, [songs, selectedGenre, selectedLevel, targetDiff, recordFilter, searchQuery, playerData, getRelevantUserScore]);
 
   // 정렬 적용
   const sortedSongs = useMemo(() => {
@@ -108,11 +194,22 @@ export default function SongsPage() {
       if (targetDiff !== "ALL" && song.charts[targetDiff]) {
         return song.charts[targetDiff]?.const || 0;
       }
-      // targetDiff가 ALL이면 MAS 상수 우선
       return song.charts.MAS?.const || song.charts.EXP?.const || 0;
     };
 
     return list.sort((a, b) => {
+      if (sortOption === "my_rating_desc") {
+        const rtA = getRelevantUserScore(a)?.rating || -1;
+        const rtB = getRelevantUserScore(b)?.rating || -1;
+        if (rtB !== rtA) return rtB - rtA;
+        return getCompareConst(b) - getCompareConst(a);
+      }
+      if (sortOption === "my_score_desc") {
+        const scA = getRelevantUserScore(a)?.score.score || -1;
+        const scB = getRelevantUserScore(b)?.score.score || -1;
+        if (scB !== scA) return scB - scA;
+        return getCompareConst(b) - getCompareConst(a);
+      }
       if (sortOption === "const_desc") {
         return getCompareConst(b) - getCompareConst(a);
       }
@@ -127,7 +224,7 @@ export default function SongsPage() {
       }
       return 0;
     });
-  }, [filteredSongs, sortOption, targetDiff]);
+  }, [filteredSongs, sortOption, targetDiff, getRelevantUserScore]);
 
   // 페이지네이션 슬라이스
   const visibleSongs = useMemo(() => {
@@ -137,7 +234,7 @@ export default function SongsPage() {
   // 검색 조건 변경 시 페이지 리셋
   useEffect(() => {
     setPageLimit(36);
-  }, [searchQuery, selectedGenre, selectedLevel, targetDiff, sortOption]);
+  }, [searchQuery, selectedGenre, selectedLevel, targetDiff, recordFilter, sortOption]);
 
   return (
     <div className="min-h-screen text-zinc-900 dark:text-zinc-100 font-sans transition-colors duration-300 flex flex-col pb-20 sm:pb-0">
@@ -193,14 +290,21 @@ export default function SongsPage() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 py-6 sm:py-8">
+      <main className="max-w-7xl mx-auto w-full px-4 py-6 sm:py-8">
         {/* 상단 타이틀 & 검색창 */}
         <div className="mb-6">
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight mb-2">
-            CHUNITHM 보면 상수표
-          </h1>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
+              CHUNITHM 보면 상수표
+            </h1>
+            {playerData && (
+              <span className="text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60">
+                ✓ {playerData.name}님의 기록 {scoreIndex.allPlayed.length.toLocaleString()}건 연동됨
+              </span>
+            )}
+          </div>
           <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mb-4">
-            CHUNITHM 전체 {songs.length.toLocaleString()}곡의 난이도별 세부 보면 상수(Internal Constant)를 검색하세요.
+            CHUNITHM 전체 {songs.length.toLocaleString()}곡의 난이도별 세부 보면 상수와 내 플레이 기록을 함께 검색하세요.
             <br className="hidden sm:inline" />
             나무위키 한국어 번역명 및 음차(예: <strong>포세이큰 테일, 말쿠트, 엔드마크, 천본앵</strong>)나 작곡가 한국명(예: <strong>토파조, 리프, 사쿠죠</strong>)으로도 편리하게 검색할 수 있습니다.
           </p>
@@ -238,16 +342,17 @@ export default function SongsPage() {
                 <button
                   key={diff}
                   onClick={() => setTargetDiff(diff)}
-                  className={`px-3 py-1 text-xs font-black rounded-lg transition-all cursor-pointer ${targetDiff === diff
-                    ? diff === "MAS"
-                      ? "bg-purple-600 text-white shadow-xs"
-                      : diff === "ULT"
+                  className={`px-3 py-1 text-xs font-black rounded-lg transition-all cursor-pointer ${
+                    targetDiff === diff
+                      ? diff === "MAS"
+                        ? "bg-purple-600 text-white shadow-xs"
+                        : diff === "ULT"
                         ? "bg-zinc-950 text-amber-400 border border-amber-400 shadow-xs"
                         : diff === "EXP"
-                          ? "bg-red-500 text-white shadow-xs"
-                          : "bg-sky-500 text-white shadow-xs"
-                    : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700"
-                    }`}
+                        ? "bg-red-500 text-white shadow-xs"
+                        : "bg-sky-500 text-white shadow-xs"
+                      : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+                  }`}
                 >
                   {diff === "ALL" ? "전체 난이도" : diff}
                 </button>
@@ -263,10 +368,11 @@ export default function SongsPage() {
                 <button
                   key={lvl}
                   onClick={() => setSelectedLevel(lvl)}
-                  className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${selectedLevel === lvl
-                    ? "bg-sky-600 text-white shadow-xs"
-                    : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700"
-                    }`}
+                  className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
+                    selectedLevel === lvl
+                      ? "bg-sky-600 text-white shadow-xs"
+                      : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+                  }`}
                 >
                   {lvl}
                 </button>
@@ -282,15 +388,45 @@ export default function SongsPage() {
                 <button
                   key={genre}
                   onClick={() => setSelectedGenre(genre)}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${selectedGenre === genre
-                    ? "bg-indigo-600 text-white shadow-xs font-black"
-                    : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700"
-                    }`}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                    selectedGenre === genre
+                      ? "bg-indigo-600 text-white shadow-xs font-black"
+                      : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+                  }`}
                 >
                   {genre === "ALL" ? "전체 장르" : genre}
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* 4. 내 기록 필터 */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-bold text-zinc-400 w-16 shrink-0">내 기록</span>
+            {playerData ? (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {RECORD_FILTER_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.key}
+                    onClick={() => setRecordFilter(opt.key)}
+                    className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
+                      recordFilter === opt.key
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="text-xs text-zinc-400">
+                <Link href="/" className="text-sky-500 font-bold hover:underline">
+                  대시보드에서 Google 로그인 및 북마크릿 동기화
+                </Link>
+                를 진행하면 곡별 내 기록이 표시됩니다.
+              </span>
+            )}
           </div>
 
           {/* 하단 바: 정렬 옵션 & 검색 결과 수 */}
@@ -308,6 +444,12 @@ export default function SongsPage() {
               >
                 <option value="const_desc">상수 높은순</option>
                 <option value="const_asc">상수 낮은순</option>
+                {playerData && (
+                  <>
+                    <option value="my_rating_desc">내 레이팅 높은순</option>
+                    <option value="my_score_desc">내 스코어 높은순</option>
+                  </>
+                )}
                 <option value="title">곡명 가나다/ABC순</option>
                 <option value="bpm">BPM 높은순</option>
               </select>
@@ -332,6 +474,9 @@ export default function SongsPage() {
               {visibleSongs.map((song) => {
                 const aliases = SONG_ALIASES[song.title];
                 const primaryAlias = aliases && aliases.length > 0 ? aliases[0] : null;
+                const songScores = playerData ? getUserScoresForSong(scoreIndex, song) : {};
+                const relevant = getRelevantUserScore(song);
+                const relevantRank = relevant ? getScoreRank(relevant.score.score) : null;
 
                 return (
                   <div
@@ -340,23 +485,9 @@ export default function SongsPage() {
                     className="group relative flex flex-col justify-between p-3 rounded-2xl bg-white/90 dark:bg-zinc-900/90 backdrop-blur-sm border border-zinc-200/90 dark:border-zinc-800/90 hover:border-sky-500/60 dark:hover:border-sky-500/60 shadow-xs hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 cursor-pointer overflow-hidden"
                   >
                     {/* 상단: 자켓 + 곡 기본 정보 */}
-                    <div className="flex gap-3 items-start mb-3">
+                    <div className="flex gap-3 items-start mb-2.5">
                       <div className="w-16 h-16 shrink-0 rounded-xl overflow-hidden bg-zinc-200 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700/60 shadow-sm relative">
-                        {song.img ? (
-                          <img
-                            src={getProxyUrl(
-                              `https://chunithm-net-eng.com/mobile/img/${song.img}.jpg`
-                            )}
-                            alt={song.title}
-                            crossOrigin="anonymous"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-zinc-400 text-xl font-bold">
-                            ♪
-                          </div>
-                        )}
+                        <SongJacket songId={song.img} title={song.title} />
                       </div>
 
                       <div className="flex-1 min-w-0">
@@ -393,33 +524,77 @@ export default function SongsPage() {
                       </div>
                     </div>
 
+                    {/* 내 기록 미니 스트립 */}
+                    {relevant && relevantRank && (
+                      <div className="mb-2 px-2.5 py-1.5 rounded-xl bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200/70 dark:border-sky-800/50 flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className={`text-[9px] font-black px-1.5 py-0.2 rounded shrink-0 ${diffColorMap[relevant.diff].bg}`}>
+                            {relevant.diff}
+                          </span>
+                          <span className="font-mono font-black text-zinc-900 dark:text-zinc-100 text-[11.5px]">
+                            {relevant.score.score.toLocaleString()}
+                          </span>
+                          <span className={`text-[8.5px] font-black px-1 py-0.2 rounded shrink-0 ${relevantRank.badgeBg}`}>
+                            {relevantRank.rank}
+                          </span>
+                          {relevant.score.isAllJustice ? (
+                            <span className="text-[8.5px] font-black px-1 py-0.2 rounded bg-amber-400 text-zinc-950 shrink-0">
+                              AJ
+                            </span>
+                          ) : relevant.score.isFullCombo ? (
+                            <span className="text-[8.5px] font-black px-1 py-0.2 rounded bg-emerald-500 text-white shrink-0">
+                              FC
+                            </span>
+                          ) : null}
+                        </div>
+                        <span className="text-[10.5px] font-black text-amber-500 shrink-0 font-mono">
+                          RT {relevant.rating.toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+
                     {/* 하단: 난이도별 상수 뱃지 스트립 (maishift 스타일) */}
-                    <div className="pt-2.5 border-t border-zinc-100 dark:border-zinc-800/80 grid grid-cols-4 sm:grid-cols-5 gap-1">
+                    <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800/80 grid grid-cols-4 sm:grid-cols-5 gap-1">
                       {(["BAS", "ADV", "EXP", "MAS", "ULT"] as DiffKey[]).map((diff) => {
                         const chart = song.charts ? song.charts[diff] : null;
                         if (!chart && diff === "ULT") return null;
 
                         const style = diffColorMap[diff];
                         const constVal = chart?.const ? chart.const.toFixed(1) : chart?.level ? `${chart.level}.0` : "-";
+                        const diffUserScore = songScores[diff];
+                        const diffRank = diffUserScore ? getScoreRank(diffUserScore.score) : null;
 
                         return (
                           <div
                             key={diff}
-                            className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg ${chart ? "bg-zinc-50 dark:bg-zinc-950/70 border border-zinc-200/60 dark:border-zinc-800/60" : "opacity-30"
-                              }`}
+                            className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg ${
+                              chart
+                                ? diffUserScore
+                                  ? "bg-sky-50/70 dark:bg-sky-950/30 border border-sky-300/70 dark:border-sky-700/60"
+                                  : "bg-zinc-50 dark:bg-zinc-950/70 border border-zinc-200/60 dark:border-zinc-800/60"
+                                : "opacity-30"
+                            }`}
                           >
                             <span className="text-[8px] font-black tracking-tight text-zinc-400 uppercase">
                               {diff}
                             </span>
                             <span
-                              className={`text-[11px] font-mono font-black ${chart ? style.text : "text-zinc-400"
-                                }`}
+                              className={`text-[11px] font-mono font-black ${
+                                chart ? style.text : "text-zinc-400"
+                              }`}
                             >
                               {constVal}
                             </span>
-                            <span className="text-[8px] font-semibold text-zinc-400">
-                              {chart?.levelDisplay || "-"}
-                            </span>
+                            {diffRank ? (
+                              <span className={`text-[7.5px] font-black leading-tight ${diffRank.colorClass}`}>
+                                {diffRank.rank}
+                                {diffUserScore?.isAllJustice ? "·AJ" : diffUserScore?.isFullCombo ? "·FC" : ""}
+                              </span>
+                            ) : (
+                              <span className="text-[8px] font-semibold text-zinc-400">
+                                {chart?.levelDisplay || "-"}
+                              </span>
+                            )}
                           </div>
                         );
                       })}
@@ -444,11 +619,13 @@ export default function SongsPage() {
         )}
       </main>
 
-      {/* 곡 상세 모달 (SDVX.in 및 YouTube @chunithm_humen 연동) */}
+      {/* 곡 상세 모달 (SDVX.in 및 YouTube @chunithm_humen 연동 + 내 전 난이도 기록) */}
       <SongDetailModal
         isOpen={!!selectedSong}
         onClose={() => setSelectedSong(null)}
         song={selectedSong}
+        userScores={selectedSong && playerData ? getUserScoresForSong(scoreIndex, selectedSong) : undefined}
+        hasSyncedData={!!playerData}
         initialDiff={targetDiff !== "ALL" ? targetDiff : "MAS"}
       />
 
@@ -459,10 +636,4 @@ export default function SongsPage() {
       <BottomNav />
     </div>
   );
-}
-
-function SONY_ALIASES_LIST(title: string): string | null {
-  const aliases = SONG_ALIASES[title];
-  if (!aliases || aliases.length === 0) return null;
-  return `한국어 통칭: ${aliases.join(", ")}`;
 }

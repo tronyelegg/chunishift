@@ -15,14 +15,18 @@ import { doc, getDoc, setDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import SongCard from "../components/SongCard";
 import { useDarkMode } from "../hooks/useDarkMode";
+import { useSongDB } from "../hooks/useSongDB";
 import {
   getConstant,
   calculateTrackRating,
   calculateAverageRating,
   findSongMeta,
   getRatingTier,
+  buildUserScoreIndex,
+  getUserScoresForSong,
 } from "../lib/rating";
-import type { PlayerData, ChartScore, SongItem } from "../lib/types";
+import { matchSongSearch } from "../lib/koreanSearch";
+import type { PlayerData, ChartScore, SongItem, Difficulty } from "../lib/types";
 import PrivacyPolicyModal from "../components/PrivacyPolicyModal";
 import SongDetailModal from "../components/SongDetailModal";
 import Footer from "../components/Footer";
@@ -31,8 +35,9 @@ import BottomNav from "../components/BottomNav";
 // 북마크릿 코드
 const BOOKMARKLET_CODE = `javascript:(function(){const s=document.createElement('script');s.src='https://chunishift.vercel.app/chunimain.js?t='+Date.now();document.body.appendChild(s);})();`;
 
-type TabType = "all" | "best" | "new";
+type TabType = "all" | "best" | "new" | "records";
 type SortType = "rating" | "score" | "constant";
+type DiffFilterType = "ALL" | Difficulty;
 
 export default function Home() {
   const [user, setUser] = useState<User | null>(null);
@@ -46,11 +51,15 @@ export default function Home() {
   const [selectedSongMeta, setSelectedSongMeta] = useState<SongItem | null>(null);
   const [selectedUserScore, setSelectedUserScore] = useState<ChartScore | null>(null);
 
-  // 탭 및 정렬 상태 (maishift 스타일 컨트롤)
+  // 탭, 검색, 필터 및 정렬 상태 (maishift 스타일 컨트롤)
   const [activeTab, setActiveTab] = useState<TabType>("all");
   const [sortBy, setSortBy] = useState<SortType>("rating");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [diffFilter, setDiffFilter] = useState<DiffFilterType>("ALL");
+  const [pageLimit, setPageLimit] = useState<number>(60);
 
   const { isDarkMode, toggleDarkMode } = useDarkMode();
+  const { version: dbVersion } = useSongDB();
 
   // 로그인 상태 및 리다이렉트 결과 확인
   useEffect(() => {
@@ -129,14 +138,20 @@ export default function Home() {
     return () => window.removeEventListener("message", receiveMessage);
   }, [user]);
 
+  // 전체 플레이 기록 인덱스 (playerData.score + best + new)
+  const scoreIndex = useMemo(
+    () => buildUserScoreIndex(playerData),
+    [playerData, dbVersion]
+  );
+
   // 전체 평균 레이팅
   const calculatedTotalRating = useMemo(() => {
     if (!playerData) return 0;
     const allRecent = [...(playerData.best || []), ...(playerData.new || [])];
     return calculateAverageRating(allRecent);
-  }, [playerData]);
+  }, [playerData, dbVersion]);
 
-  // 탭 및 정렬에 따른 표시 곡 리스트
+  // 탭, 검색 및 정렬에 따른 표시 곡 리스트
   const displayedSongs = useMemo(() => {
     if (!playerData) return [];
     let list: ChartScore[] = [];
@@ -145,8 +160,21 @@ export default function Home() {
       list = [...(playerData.best || []), ...(playerData.new || [])];
     } else if (activeTab === "best") {
       list = [...(playerData.best || [])];
-    } else {
+    } else if (activeTab === "new") {
       list = [...(playerData.new || [])];
+    } else {
+      list = [...scoreIndex.allPlayed];
+    }
+
+    if (diffFilter !== "ALL") {
+      list = list.filter((s) => s.difficulty === diffFilter);
+    }
+
+    if (searchQuery.trim() !== "") {
+      list = list.filter((s) => {
+        const meta = findSongMeta(s);
+        return matchSongSearch(meta || { title: s.title, artist: "" }, searchQuery);
+      });
     }
 
     return list.sort((a, b) => {
@@ -163,7 +191,25 @@ export default function Home() {
         return constB - constA;
       }
     });
-  }, [playerData, activeTab, sortBy]);
+  }, [playerData, activeTab, sortBy, searchQuery, diffFilter, scoreIndex, dbVersion]);
+
+  // 현재 탭에서 검색 결과가 없을 때 전체 기록 내 매칭 수 안내
+  const matchingInAllRecords = useMemo(() => {
+    if (!playerData || activeTab === "records" || searchQuery.trim() === "") return 0;
+    return scoreIndex.allPlayed.filter((s) => {
+      if (diffFilter !== "ALL" && s.difficulty !== diffFilter) return false;
+      const meta = findSongMeta(s);
+      return matchSongSearch(meta || { title: s.title, artist: "" }, searchQuery);
+    }).length;
+  }, [playerData, activeTab, searchQuery, diffFilter, scoreIndex, dbVersion]);
+
+  useEffect(() => {
+    setPageLimit(60);
+  }, [activeTab, searchQuery, diffFilter, sortBy]);
+
+  const visibleSongs = useMemo(() => {
+    return displayedSongs.slice(0, pageLimit);
+  }, [displayedSongs, pageLimit]);
 
   // 현재 탭의 통계 요약 (평균 상수, AJ/FC 카운트 등)
   const tabStats = useMemo(() => {
@@ -308,7 +354,7 @@ export default function Home() {
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 py-6 sm:py-8">
+      <main className="max-w-6xl w-full mx-auto px-4 py-6 sm:py-8">
         {loading ? (
           <div className="flex flex-col items-center justify-center h-[55vh]">
             <div className="w-10 h-10 border-3 border-sky-500 border-t-transparent rounded-full animate-spin mb-4" />
@@ -447,98 +493,179 @@ export default function Home() {
             ) : (
               <>
                 {/* 탭 및 정렬 컨트롤러 바 (maishift 스타일) */}
-                <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-sm p-3 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 shadow-xs">
-                  {/* 세그먼트 탭 */}
-                  <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-950/80 p-1 rounded-lg">
-                    <button
-                      onClick={() => setActiveTab("all")}
-                      className={`px-3 py-1.5 text-xs font-black rounded-md transition-all cursor-pointer ${activeTab === "all"
-                        ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs"
-                        : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
-                        }`}
-                    >
-                      전체 ({((playerData.best?.length || 0) + (playerData.new?.length || 0))})
-                    </button>
-                    <button
-                      onClick={() => setActiveTab("best")}
-                      className={`px-3 py-1.5 text-xs font-black rounded-md transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === "best"
-                        ? "bg-amber-500 text-zinc-950 shadow-xs"
-                        : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
-                        }`}
-                    >
-                      <span>BEST 30</span>
-                      <span className="text-[10px] opacity-80">({playerData.best?.length || 0})</span>
-                    </button>
-                    <button
-                      onClick={() => setActiveTab("new")}
-                      className={`px-3 py-1.5 text-xs font-black rounded-md transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === "new"
-                        ? "bg-sky-500 text-white shadow-xs"
-                        : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
-                        }`}
-                    >
-                      <span>NEW 20</span>
-                      <span className="text-[10px] opacity-80">({playerData.new?.length || 0})</span>
-                    </button>
+                <div className="flex flex-col gap-3 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-sm p-3 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 shadow-xs">
+                  <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3">
+                    {/* 세그먼트 탭 */}
+                    <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-950/80 p-1 rounded-lg overflow-x-auto">
+                      <button
+                        onClick={() => setActiveTab("all")}
+                        className={`px-3 py-1.5 text-xs font-black rounded-md transition-all cursor-pointer shrink-0 ${activeTab === "all"
+                          ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs"
+                          : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
+                          }`}
+                      >
+                        레이팅 ({((playerData.best?.length || 0) + (playerData.new?.length || 0))})
+                      </button>
+                      <button
+                        onClick={() => setActiveTab("best")}
+                        className={`px-3 py-1.5 text-xs font-black rounded-md transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${activeTab === "best"
+                          ? "bg-amber-500 text-zinc-950 shadow-xs"
+                          : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
+                          }`}
+                      >
+                        <span>BEST 30</span>
+                        <span className="text-[10px] opacity-80">({playerData.best?.length || 0})</span>
+                      </button>
+                      <button
+                        onClick={() => setActiveTab("new")}
+                        className={`px-3 py-1.5 text-xs font-black rounded-md transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${activeTab === "new"
+                          ? "bg-sky-500 text-white shadow-xs"
+                          : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
+                          }`}
+                      >
+                        <span>NEW 20</span>
+                        <span className="text-[10px] opacity-80">({playerData.new?.length || 0})</span>
+                      </button>
+                      <button
+                        onClick={() => setActiveTab("records")}
+                        className={`px-3 py-1.5 text-xs font-black rounded-md transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${activeTab === "records"
+                          ? "bg-emerald-500 text-white shadow-xs"
+                          : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
+                          }`}
+                      >
+                        <span>전체 기록</span>
+                        <span className="text-[10px] opacity-80">({scoreIndex.allPlayed.length})</span>
+                      </button>
+                    </div>
+
+                    {/* 정렬 드롭다운 & 요약 미니 태그 */}
+                    <div className="flex items-center justify-between lg:justify-end gap-3">
+                      {tabStats && (
+                        <div className="flex items-center gap-2 text-[11px] font-bold text-zinc-500 dark:text-zinc-400">
+                          <span>평균 상수 <strong className="text-zinc-800 dark:text-zinc-200">{tabStats.avgConst}</strong></span>
+                          <span className="text-zinc-300 dark:text-zinc-700">•</span>
+                          <span>AJ <strong className="text-amber-500">{tabStats.ajCount}</strong></span>
+                          <span className="text-zinc-300 dark:text-zinc-700">•</span>
+                          <span>FC <strong className="text-emerald-500">{tabStats.fcCount}</strong></span>
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-1.5 bg-zinc-100 dark:bg-zinc-800/80 px-2 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700/60">
+                        <span className="text-[11px] font-bold text-zinc-400">정렬</span>
+                        <select
+                          value={sortBy}
+                          onChange={(e) => setSortBy(e.target.value as SortType)}
+                          className="bg-transparent text-xs font-bold text-zinc-700 dark:text-zinc-200 outline-none cursor-pointer"
+                        >
+                          <option value="rating" className="dark:bg-zinc-900">레이팅 순</option>
+                          <option value="score" className="dark:bg-zinc-900">스코어 순</option>
+                          <option value="constant" className="dark:bg-zinc-900">상수 순</option>
+                        </select>
+                      </div>
+                    </div>
                   </div>
 
-                  {/* 정렬 드롭다운 & 요약 미니 태그 */}
-                  <div className="flex items-center justify-between sm:justify-end gap-3">
-                    {tabStats && (
-                      <div className="flex items-center gap-2 text-[11px] font-bold text-zinc-500 dark:text-zinc-400">
-                        <span>평균 상수 <strong className="text-zinc-800 dark:text-zinc-200">{tabStats.avgConst}</strong></span>
-                        <span className="text-zinc-300 dark:text-zinc-700">•</span>
-                        <span>AJ <strong className="text-amber-500">{tabStats.ajCount}</strong></span>
-                        <span className="text-zinc-300 dark:text-zinc-700">•</span>
-                        <span>FC <strong className="text-emerald-500">{tabStats.fcCount}</strong></span>
+                  {/* 곡 검색 및 난이도 필터 바 */}
+                  <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-zinc-200/70 dark:border-zinc-800/70">
+                    <div className="relative flex-1">
+                      <div className="absolute inset-y-0 left-3 flex items-center pointer-events-none text-zinc-400 text-xs">
+                        🔍
                       </div>
-                    )}
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="내 기록에서 곡명, 작곡가, 한국어 통칭(예: 말쿠트, 포세이큰) 검색..."
+                        className="w-full pl-8 pr-8 py-2 rounded-lg bg-zinc-100/80 dark:bg-zinc-950/70 border border-zinc-200 dark:border-zinc-800 focus:border-sky-500 outline-none text-xs font-bold transition"
+                      />
+                      {searchQuery && (
+                        <button
+                          onClick={() => setSearchQuery("")}
+                          className="absolute inset-y-0 right-2.5 flex items-center text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 text-xs cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
 
-                    <div className="flex items-center gap-1.5 bg-zinc-100 dark:bg-zinc-800/80 px-2 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700/60">
-                      <span className="text-[11px] font-bold text-zinc-400">정렬</span>
-                      <select
-                        value={sortBy}
-                        onChange={(e) => setSortBy(e.target.value as SortType)}
-                        className="bg-transparent text-xs font-bold text-zinc-700 dark:text-zinc-200 outline-none cursor-pointer"
-                      >
-                        <option value="rating" className="dark:bg-zinc-900">레이팅 순</option>
-                        <option value="score" className="dark:bg-zinc-900">스코어 순</option>
-                        <option value="constant" className="dark:bg-zinc-900">상수 순</option>
-                      </select>
+                    <div className="flex items-center gap-1 overflow-x-auto">
+                      {(["ALL", "Master", "Ultima", "Expert", "Advanced", "Basic"] as DiffFilterType[]).map((df) => (
+                        <button
+                          key={df}
+                          onClick={() => setDiffFilter(df)}
+                          className={`px-2.5 py-1.5 text-[11px] font-black rounded-lg transition cursor-pointer shrink-0 ${
+                            diffFilter === df
+                              ? "bg-sky-600 text-white shadow-xs"
+                              : "bg-zinc-100 dark:bg-zinc-800 text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+                          }`}
+                        >
+                          {df === "ALL" ? "전 난이도" : df.substring(0, 3).toUpperCase()}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 </div>
 
                 {/* 곡 카드 반응형 그리드 */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3">
-                  {displayedSongs.map((song: ChartScore, index: number) => {
-                    const constant = getConstant(song);
-                    const trackRating = constant ? calculateTrackRating(constant, song.score) : 0;
-                    const songMeta = findSongMeta(song);
+                {displayedSongs.length === 0 ? (
+                  <div className="text-center py-16 bg-white/50 dark:bg-zinc-900/50 rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 p-6">
+                    <p className="text-sm font-bold text-zinc-500 mb-2">
+                      현재 탭({activeTab === "records" ? "전체 기록" : activeTab.toUpperCase()})에서 일치하는 기록이 없습니다.
+                    </p>
+                    {matchingInAllRecords > 0 && (
+                      <button
+                        onClick={() => setActiveTab("records")}
+                        className="mt-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm transition cursor-pointer"
+                      >
+                        전체 플레이 기록({matchingInAllRecords}건)에서 보기 →
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3">
+                      {visibleSongs.map((song: ChartScore, index: number) => {
+                        const constant = getConstant(song);
+                        const trackRating = constant ? calculateTrackRating(constant, song.score) : 0;
+                        const songMeta = findSongMeta(song);
 
-                    return (
-                      <SongCard
-                        key={`${song.title}-${song.difficulty}-${index}`}
-                        song={song}
-                        constant={constant}
-                        trackRating={trackRating}
-                        songId={songMeta?.img || null}
-                        index={index}
-                        onClick={() => {
-                          const meta = songMeta || {
-                            idx: song.idx || 0,
-                            id: song.title,
-                            title: song.title,
-                            artist: "Unknown",
-                            genre: "ORIGINAL",
-                            charts: {},
-                          };
-                          setSelectedSongMeta(meta);
-                          setSelectedUserScore(song);
-                        }}
-                      />
-                    );
-                  })}
-                </div>
+                        return (
+                          <SongCard
+                            key={`${song.title}-${song.difficulty}-${index}`}
+                            song={song}
+                            constant={constant}
+                            trackRating={trackRating}
+                            songId={songMeta?.img || null}
+                            index={index}
+                            onClick={() => {
+                              const meta = songMeta || {
+                                idx: song.idx || 0,
+                                id: song.title,
+                                title: song.title,
+                                artist: "Unknown",
+                                genre: "ORIGINAL",
+                                charts: {},
+                              };
+                              setSelectedSongMeta(meta);
+                              setSelectedUserScore(song);
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+
+                    {visibleSongs.length < displayedSongs.length && (
+                      <div className="text-center mt-4">
+                        <button
+                          onClick={() => setPageLimit((prev) => prev + 60)}
+                          className="px-6 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-black text-xs sm:text-sm shadow-md transition cursor-pointer"
+                        >
+                          더 보기 ({visibleSongs.length} / {displayedSongs.length})
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
               </>
             )}
           </div>
@@ -609,7 +736,7 @@ export default function Home() {
         />
       )}
 
-      {/* 곡 상세 모달 (SDVX.in 채보 & YouTube @chunithm_humen 연동) */}
+      {/* 곡 상세 모달 (SDVX.in 채보 & YouTube @chunithm_humen 연동 + 전 난이도 기록) */}
       <SongDetailModal
         isOpen={!!selectedSongMeta}
         onClose={() => {
@@ -618,6 +745,8 @@ export default function Home() {
         }}
         song={selectedSongMeta}
         userScore={selectedUserScore}
+        userScores={selectedSongMeta && playerData ? getUserScoresForSong(scoreIndex, selectedSongMeta) : undefined}
+        hasSyncedData={!!playerData}
         initialDiff={selectedUserScore?.difficulty}
       />
 

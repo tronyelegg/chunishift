@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import type { ChartScore } from "../lib/types";
 import { getProxyUrl } from "../lib/proxy";
 import { getScoreRank } from "../lib/rating";
@@ -56,7 +56,19 @@ function SongCardComponent({
   index,
   onClick,
 }: SongCardProps) {
-  const [imgError, setImgError] = useState(false);
+  // 0: CHUNITHM-NET, 1: ChuniMaru jacket webp fallback, 2: text fallback
+  const [imgStage, setImgStage] = useState<number>(0);
+
+  useEffect(() => {
+    setImgStage(0);
+  }, [songId]);
+
+  const jacketSrc =
+    songId && imgStage === 0
+      ? getProxyUrl(`https://chunithm-net-eng.com/mobile/img/${songId}.jpg`)
+      : songId && imgStage === 1
+      ? getProxyUrl(`https://chunimaru.fuwamofu.net/imgs/jackets/${songId}.webp`)
+      : null;
 
   const style = diffStyles[song.difficulty] || {
     bg: "bg-zinc-700",
@@ -85,15 +97,13 @@ function SongCardComponent({
 
       {/* 좌측: 자켓 앨범 아트 */}
       <div className="relative w-14 h-14 sm:w-15 sm:h-15 shrink-0 rounded-lg overflow-hidden bg-zinc-200 dark:bg-zinc-800 shadow-inner border border-zinc-200 dark:border-zinc-800/80">
-        {songId && !imgError ? (
+        {jacketSrc && imgStage < 2 ? (
           <img
-            src={getProxyUrl(
-              `https://chunithm-net-eng.com/mobile/img/${songId}.jpg`
-            )}
+            src={jacketSrc}
             crossOrigin="anonymous"
             alt={song.title}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-            onError={() => setImgError(true)}
+            onError={() => setImgStage((prev) => prev + 1)}
             loading="lazy"
           />
         ) : (

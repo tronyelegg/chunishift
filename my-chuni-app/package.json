@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node scripts/update_db.js --soft",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

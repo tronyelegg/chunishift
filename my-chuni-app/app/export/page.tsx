@@ -9,6 +9,7 @@ import Link from "next/link";
 import { auth, db } from "../../firebase";
 import SongCard from "../../components/SongCard";
 import { useDarkMode } from "../../hooks/useDarkMode";
+import { useSongDB } from "../../hooks/useSongDB";
 import {
   getConstant,
   calculateTrackRating,
@@ -29,6 +30,7 @@ export default function ExportPage() {
   const [isExporting, setIsExporting] = useState(false);
   const [exportedImageUrl, setExportedImageUrl] = useState<string | null>(null);
   const { isDarkMode, toggleDarkMode } = useDarkMode();
+  const { version: dbVersion } = useSongDB();
   const printRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -51,7 +53,7 @@ export default function ExportPage() {
     if (!playerData) return 0;
     const all = [...(playerData.best || []), ...(playerData.new || [])];
     return calculateAverageRating(all);
-  }, [playerData]);
+  }, [playerData, dbVersion]);
 
   const handleDownload = async () => {
     if (!printRef.current) return;

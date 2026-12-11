@@ -37,6 +37,7 @@ export interface ChartMeta {
   levelDisplay?: string;
   maxCombo?: number;
   isConstUnknown?: boolean;
+  designer?: string;
 }
 
 export interface SongItem {
@@ -47,6 +48,10 @@ export interface SongItem {
   genre: string;
   bpm?: number;
   img?: string;
+  jacket?: string;
+  release?: string;
+  releaseVersion?: string;
+  isNew?: boolean;
   charts?: Partial<Record<DiffKey, ChartMeta>>;
 }
 

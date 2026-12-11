@@ -3,6 +3,7 @@ const path = require('path');
 
 const API_URL = 'https://chunimaru.fuwamofu.net/api/songdb/intl';
 const DB_PATH = path.join(__dirname, '..', 'data', 'chunimaru_db.json');
+const softFail = process.argv.includes('--soft');
 
 async function updateSongDB() {
   console.log('🔄 최신 CHUNITHM International 악곡 DB 다운로드 중...');
@@ -47,6 +48,10 @@ async function updateSongDB() {
     console.log(`데이터 생성: ${newData.generatedAt}`);
     console.log('--------------------------------------------------');
   } catch (error) {
+    if (softFail) {
+      console.warn(`⚠️ ChuniMaru API 연결 실패 — 기존 로컬 DB를 유지합니다. (${error.message})`);
+      process.exit(0);
+    }
     console.error('❌ DB 업데이트 중 오류 발생:', error.message);
     process.exit(1);
   }
