@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import Link from "next/link";
 import {
   GoogleAuthProvider,
@@ -151,47 +151,74 @@ export default function Home() {
     return calculateAverageRating(allRecent);
   }, [playerData, dbVersion]);
 
+  const filterAndSortList = useCallback(
+    (source: ChartScore[]): ChartScore[] => {
+      let list = [...source];
+
+      if (diffFilter !== "ALL") {
+        list = list.filter((s) => s.difficulty === diffFilter);
+      }
+
+      if (searchQuery.trim() !== "") {
+        list = list.filter((s) => {
+          const meta = findSongMeta(s);
+          return matchSongSearch(meta || { title: s.title, artist: "" }, searchQuery);
+        });
+      }
+
+      return list.sort((a, b) => {
+        const constA = getConstant(a) || 0;
+        const constB = getConstant(b) || 0;
+        const ratingA = calculateTrackRating(constA, a.score);
+        const ratingB = calculateTrackRating(constB, b.score);
+
+        if (sortBy === "rating") {
+          return ratingB - ratingA;
+        } else if (sortBy === "score") {
+          return b.score - a.score;
+        } else {
+          return constB - constA;
+        }
+      });
+    },
+    [diffFilter, searchQuery, sortBy, dbVersion]
+  );
+
+  const filteredBestSongs = useMemo(
+    () => (playerData ? filterAndSortList(playerData.best || []) : []),
+    [playerData, filterAndSortList]
+  );
+
+  const filteredNewSongs = useMemo(
+    () => (playerData ? filterAndSortList(playerData.new || []) : []),
+    [playerData, filterAndSortList]
+  );
+
+  const bestAvgRating = useMemo(
+    () => calculateAverageRating(filteredBestSongs),
+    [filteredBestSongs, dbVersion]
+  );
+
+  const newAvgRating = useMemo(
+    () => calculateAverageRating(filteredNewSongs),
+    [filteredNewSongs, dbVersion]
+  );
+
   // 탭, 검색 및 정렬에 따른 표시 곡 리스트
   const displayedSongs = useMemo(() => {
     if (!playerData) return [];
-    let list: ChartScore[] = [];
 
     if (activeTab === "all") {
-      list = [...(playerData.best || []), ...(playerData.new || [])];
-    } else if (activeTab === "best") {
-      list = [...(playerData.best || [])];
-    } else if (activeTab === "new") {
-      list = [...(playerData.new || [])];
-    } else {
-      list = [...scoreIndex.allPlayed];
+      return [...filteredBestSongs, ...filteredNewSongs];
     }
-
-    if (diffFilter !== "ALL") {
-      list = list.filter((s) => s.difficulty === diffFilter);
+    if (activeTab === "best") {
+      return filteredBestSongs;
     }
-
-    if (searchQuery.trim() !== "") {
-      list = list.filter((s) => {
-        const meta = findSongMeta(s);
-        return matchSongSearch(meta || { title: s.title, artist: "" }, searchQuery);
-      });
+    if (activeTab === "new") {
+      return filteredNewSongs;
     }
-
-    return list.sort((a, b) => {
-      const constA = getConstant(a) || 0;
-      const constB = getConstant(b) || 0;
-      const ratingA = calculateTrackRating(constA, a.score);
-      const ratingB = calculateTrackRating(constB, b.score);
-
-      if (sortBy === "rating") {
-        return ratingB - ratingA;
-      } else if (sortBy === "score") {
-        return b.score - a.score;
-      } else {
-        return constB - constA;
-      }
-    });
-  }, [playerData, activeTab, sortBy, searchQuery, diffFilter, scoreIndex, dbVersion]);
+    return filterAndSortList(scoreIndex.allPlayed);
+  }, [playerData, activeTab, filteredBestSongs, filteredNewSongs, filterAndSortList, scoreIndex]);
 
   // 현재 탭에서 검색 결과가 없을 때 전체 기록 내 매칭 수 안내
   const matchingInAllRecords = useMemo(() => {
@@ -272,6 +299,35 @@ export default function Home() {
     } catch (err) {
       console.error("클립보드 복사 실패:", err);
     }
+  };
+
+  const renderSongCard = (song: ChartScore, index: number, keyPrefix: string) => {
+    const constant = getConstant(song);
+    const trackRating = constant ? calculateTrackRating(constant, song.score) : 0;
+    const songMeta = findSongMeta(song);
+
+    return (
+      <SongCard
+        key={`${keyPrefix}-${song.title}-${song.difficulty}-${index}`}
+        song={song}
+        constant={constant}
+        trackRating={trackRating}
+        songId={songMeta?.img || null}
+        index={index}
+        onClick={() => {
+          const meta = songMeta || {
+            idx: song.idx || 0,
+            id: song.title,
+            title: song.title,
+            artist: "Unknown",
+            genre: "ORIGINAL",
+            charts: {},
+          };
+          setSelectedSongMeta(meta);
+          setSelectedUserScore(song);
+        }}
+      />
+    );
   };
 
   return (
@@ -610,7 +666,7 @@ export default function Home() {
                 {displayedSongs.length === 0 ? (
                   <div className="text-center py-16 bg-white/50 dark:bg-zinc-900/50 rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 p-6">
                     <p className="text-sm font-bold text-zinc-500 mb-2">
-                      현재 탭({activeTab === "records" ? "전체 기록" : activeTab.toUpperCase()})에서 일치하는 기록이 없습니다.
+                      현재 탭({activeTab === "records" ? "전체 기록" : activeTab === "all" ? "레이팅" : activeTab.toUpperCase()})에서 일치하는 기록이 없습니다.
                     </p>
                     {matchingInAllRecords > 0 && (
                       <button
@@ -621,37 +677,84 @@ export default function Home() {
                       </button>
                     )}
                   </div>
+                ) : activeTab === "all" ? (
+                  <div className="flex flex-col gap-6">
+                    {/* 상단: BEST 30 섹션 */}
+                    {(filteredBestSongs.length > 0 || (searchQuery === "" && diffFilter === "ALL")) && (
+                      <section>
+                        <div className="flex items-center justify-between mb-3">
+                          <h3 className="text-base sm:text-lg font-black flex items-center gap-2 text-zinc-900 dark:text-white">
+                            <span className="w-2 h-5 bg-amber-500 rounded-full" />
+                            <span>BEST 30</span>
+                            <span className="text-xs font-bold text-zinc-400">
+                              ({filteredBestSongs.length})
+                            </span>
+                          </h3>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-black px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                              평균 RT {bestAvgRating.toFixed(2)}
+                            </span>
+                            <span className="text-xs font-bold text-zinc-400 hidden sm:inline">
+                              Top 30 Records
+                            </span>
+                          </div>
+                        </div>
+
+                        {filteredBestSongs.length === 0 ? (
+                          <div className="text-center py-8 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-800 text-xs font-semibold text-zinc-400">
+                            BEST 30 기록이 없습니다.
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3">
+                            {filteredBestSongs.map((song, index) =>
+                              renderSongCard(song, index, "best")
+                            )}
+                          </div>
+                        )}
+                      </section>
+                    )}
+
+                    {/* 하단: NEW 20 섹션 */}
+                    {(filteredNewSongs.length > 0 || (searchQuery === "" && diffFilter === "ALL")) && (
+                      <section>
+                        <div className="flex items-center justify-between mb-3">
+                          <h3 className="text-base sm:text-lg font-black flex items-center gap-2 text-zinc-900 dark:text-white">
+                            <span className="w-2 h-5 bg-sky-500 rounded-full" />
+                            <span>NEW 20</span>
+                            <span className="text-xs font-bold text-zinc-400">
+                              ({filteredNewSongs.length})
+                            </span>
+                          </h3>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-black px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20">
+                              평균 RT {newAvgRating.toFixed(2)}
+                            </span>
+                            <span className="text-xs font-bold text-zinc-400 hidden sm:inline">
+                              Recent / New Version Records
+                            </span>
+                          </div>
+                        </div>
+
+                        {filteredNewSongs.length === 0 ? (
+                          <div className="text-center py-8 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-800 text-xs font-semibold text-zinc-400">
+                            NEW 20 기록이 없습니다.
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3">
+                            {filteredNewSongs.map((song, index) =>
+                              renderSongCard(song, index, "new")
+                            )}
+                          </div>
+                        )}
+                      </section>
+                    )}
+                  </div>
                 ) : (
                   <>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3">
-                      {visibleSongs.map((song: ChartScore, index: number) => {
-                        const constant = getConstant(song);
-                        const trackRating = constant ? calculateTrackRating(constant, song.score) : 0;
-                        const songMeta = findSongMeta(song);
-
-                        return (
-                          <SongCard
-                            key={`${song.title}-${song.difficulty}-${index}`}
-                            song={song}
-                            constant={constant}
-                            trackRating={trackRating}
-                            songId={songMeta?.img || null}
-                            index={index}
-                            onClick={() => {
-                              const meta = songMeta || {
-                                idx: song.idx || 0,
-                                id: song.title,
-                                title: song.title,
-                                artist: "Unknown",
-                                genre: "ORIGINAL",
-                                charts: {},
-                              };
-                              setSelectedSongMeta(meta);
-                              setSelectedUserScore(song);
-                            }}
-                          />
-                        );
-                      })}
+                      {visibleSongs.map((song: ChartScore, index: number) =>
+                        renderSongCard(song, index, activeTab)
+                      )}
                     </div>
 
                     {visibleSongs.length < displayedSongs.length && (
