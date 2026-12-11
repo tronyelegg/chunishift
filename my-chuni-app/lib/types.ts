@@ -26,9 +26,33 @@ export interface PlayerData {
   updatedAt?: string;
   termsAgreed?: boolean;
   termsAgreedAt?: string;
+  publicHandle?: string;
+  isProfilePublic?: boolean;
   best?: ChartScore[];
   new?: ChartScore[];
   score?: ChartScore[];
+}
+
+export interface PublicProfileData {
+  uid: string;
+  handle: string;
+  isPublic: boolean;
+  name: string;
+  level: number;
+  rating: number;
+  playCount?: string | number;
+  characterImage?: string | null;
+  classEmblem?: string;
+  honor?: string;
+  subHonor?: string;
+  updatedAt?: string;
+  best?: ChartScore[];
+  new?: ChartScore[];
+  totalPlayedCount?: number;
+  ajCount?: number;
+  fcCount?: number;
+  sssPlusCount?: number;
+  sssCount?: number;
 }
 
 export interface ChartMeta {
@@ -51,6 +75,7 @@ export interface SongItem {
   jacket?: string;
   release?: string;
   releaseVersion?: string;
+  releaseVersionValue?: string;
   isNew?: boolean;
   charts?: Partial<Record<DiffKey, ChartMeta>>;
 }

@@ -8,10 +8,12 @@ import { usePlayerData } from "../../hooks/usePlayerData";
 import { getJacketUrl } from "../../lib/proxy";
 import { matchSongSearch } from "../../lib/koreanSearch";
 import {
+  buildUserScoreIndex,
   getScoreRank,
   getUserScoreForChart,
   getUserScoresForSong,
 } from "../../lib/rating";
+import { SAMPLE_PLAYER_DATA } from "../../lib/sampleProfile";
 import type { ChartScore, SongItem } from "../../lib/types";
 import SongDetailModal from "../../components/SongDetailModal";
 import Footer from "../../components/Footer";
@@ -70,6 +72,8 @@ function DistJacket({ songId, title }: { songId?: string; title: string }) {
   return src && stage < 2 ? (
     <img
       src={src}
+      width={48}
+      height={48}
       crossOrigin="anonymous"
       alt={title}
       className="w-full h-full object-cover"
@@ -88,10 +92,18 @@ export default function LevelDistributionPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [searchAllLevels, setSearchAllLevels] = useState<boolean>(true);
+  const [useSamplePreview, setUseSamplePreview] = useState<boolean>(false);
   const { isDarkMode, toggleDarkMode } = useDarkMode();
 
-  const { songs: allSongs } = useSongDB();
+  const { songs: allSongs, version: dbVersion } = useSongDB();
   const { playerData, scoreIndex, loading } = usePlayerData();
+
+  const activePlayerData = playerData || (useSamplePreview ? SAMPLE_PLAYER_DATA : null);
+  const activeScoreIndex = useMemo(() => {
+    if (playerData) return scoreIndex;
+    if (useSamplePreview) return buildUserScoreIndex(SAMPLE_PLAYER_DATA);
+    return scoreIndex;
+  }, [playerData, scoreIndex, useSamplePreview, dbVersion]);
 
   // 모달 상태
   const [modalSong, setModalSong] = useState<SongItem | null>(null);
@@ -125,8 +137,8 @@ export default function LevelDistributionPage() {
 
         const lvl = chart.levelDisplay;
         if (map[lvl]) {
-          const userScore = playerData
-            ? getUserScoreForChart(scoreIndex, song, diff)
+          const userScore = activePlayerData
+            ? getUserScoreForChart(activeScoreIndex, song, diff)
             : undefined;
 
           map[lvl].totalCharts++;
@@ -154,7 +166,7 @@ export default function LevelDistributionPage() {
     });
 
     return map;
-  }, [allSongs, playerData, scoreIndex]);
+  }, [allSongs, activePlayerData, activeScoreIndex]);
 
   const activeLevelSummary = levelDataMap[selectedLevel];
   const isCrossLevelSearch = searchQuery.trim() !== "" && searchAllLevels;
@@ -177,7 +189,7 @@ export default function LevelDistributionPage() {
         return false;
       }
 
-      if (playerData && statusFilter !== "ALL") {
+      if (activePlayerData && statusFilter !== "ALL") {
         if (statusFilter === "PLAYED" && !userScore) return false;
         if (statusFilter === "UNPLAYED" && userScore) return false;
         if (statusFilter === "SSS_PLUS" && (!userScore || userScore.score < 1009000)) return false;
@@ -187,7 +199,7 @@ export default function LevelDistributionPage() {
 
       return true;
     });
-  }, [isCrossLevelSearch, levelDataMap, activeLevelSummary, searchQuery, statusFilter, playerData]);
+  }, [isCrossLevelSearch, levelDataMap, activeLevelSummary, searchQuery, statusFilter, activePlayerData]);
 
   return (
     <div className="min-h-screen text-zinc-900 dark:text-zinc-100 font-sans transition-colors duration-300 flex flex-col pb-20 sm:pb-0">
@@ -247,18 +259,48 @@ export default function LevelDistributionPage() {
         <div className="mb-6">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
-              레벨별 달성 현황 및 서열표 (Level Distribution)
+              레벨별 달성률 분포 &amp; 상수 일람
             </h1>
             {playerData && (
-              <span className="text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60">
+              <span className="text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
                 ✓ 전체 플레이 기록 {scoreIndex.allPlayed.length.toLocaleString()}건 반영됨
               </span>
             )}
           </div>
-          <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
-            CHUNITHM 각 레벨 구간(11 ~ 15+)별 채보 달성률과 보면 상수별 서열표를 확인하고, 곡명으로 내 기록을 바로 검색하세요.
+          <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
+            CHUNITHM 각 레벨 구간(11 ~ 15+)별 채보 달성률과 보면 상수 일람을 확인하고, 곡명으로 내 기록을 바로 검색하세요.
           </p>
         </div>
+
+        {/* 비로그인 안내 배너 */}
+        {!playerData && !loading && (
+          <div className="mb-6 p-4 rounded-2xl bg-sky-50/90 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="text-xs sm:text-sm font-black text-sky-900 dark:text-sky-200">
+                {useSamplePreview
+                  ? "👀 샘플 데이터(SHIFT★DEMO) 기준 레벨별 달성률 미리보기 중입니다."
+                  : "로그인 후 북마크릿으로 동기화하면 레벨별 내 달성률이 표시됩니다."}
+              </p>
+              <p className="text-[11px] text-sky-700 dark:text-sky-400 mt-0.5">
+                각 레벨의 채보 목록과 상수는 로그인 없이도 바로 조회할 수 있습니다.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={() => setUseSamplePreview((prev) => !prev)}
+                className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-zinc-950 text-xs font-black transition cursor-pointer"
+              >
+                {useSamplePreview ? "샘플 미리보기 끄기" : "👀 샘플 기록 미리보기"}
+              </button>
+              <Link
+                href="/"
+                className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black transition"
+              >
+                로그인하고 내 기록 보기 →
+              </Link>
+            </div>
+          </div>
+        )}
 
         {loading ? (
           <div className="flex flex-col items-center justify-center h-[50vh]">
@@ -278,6 +320,7 @@ export default function LevelDistributionPage() {
                 return (
                   <button
                     key={lvl}
+                    aria-pressed={isSelected}
                     onClick={() => {
                       setSelectedLevel(lvl);
                       if (searchQuery.trim() !== "") {
@@ -294,17 +337,17 @@ export default function LevelDistributionPage() {
                       <span className="text-xl font-black text-zinc-900 dark:text-white">
                         Lv. {lvl}
                       </span>
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500">
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
                         {data.playedCount}/{data.totalCharts}
                       </span>
                     </div>
 
                     <div className="space-y-1 mb-3 text-[11px] font-bold">
-                      <div className="flex justify-between text-amber-500">
+                      <div className="flex justify-between text-amber-600 dark:text-amber-400">
                         <span>AJ</span>
                         <span>{data.ajCount}곡 ({ajPct}%)</span>
                       </div>
-                      <div className="flex justify-between text-yellow-500">
+                      <div className="flex justify-between text-yellow-600 dark:text-yellow-400">
                         <span>SSS 이상</span>
                         <span>{data.sssCount}곡 ({sssPct}%)</span>
                       </div>
@@ -405,16 +448,17 @@ export default function LevelDistributionPage() {
                     </button>
                   )}
 
-                  {playerData && (
+                  {activePlayerData && (
                     <div className="flex items-center gap-1 flex-wrap">
                       {STATUS_OPTIONS.map((opt) => (
                         <button
                           key={opt.key}
                           onClick={() => setStatusFilter(opt.key)}
+                          aria-pressed={statusFilter === opt.key}
                           className={`px-2.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                             statusFilter === opt.key
                               ? "bg-emerald-600 text-white shadow-xs"
-                              : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+                              : "bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700"
                           }`}
                         >
                           {opt.label}
@@ -438,15 +482,25 @@ export default function LevelDistributionPage() {
                       return (
                         <div
                           key={`${song.id || song.idx}-${diff}-${levelDisplay}-${index}`}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => {
                             setModalSong(song);
                             setModalScore(userScore || null);
                             setModalDiff(diff);
                           }}
-                          className={`flex items-center gap-3 p-3 rounded-xl border transition-all cursor-pointer hover:-translate-y-0.5 hover:shadow-md ${
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              setModalSong(song);
+                              setModalScore(userScore || null);
+                              setModalDiff(diff);
+                            }
+                          }}
+                          className={`flex items-center gap-3 p-3 rounded-xl border transition-all cursor-pointer hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
                             isPlayed
                               ? "bg-zinc-50/90 dark:bg-zinc-950/60 border-zinc-200/80 dark:border-zinc-800/80 shadow-xs"
-                              : "bg-white/40 dark:bg-zinc-900/40 border-zinc-200/40 dark:border-zinc-800/40 opacity-70 hover:opacity-100"
+                              : "bg-white/40 dark:bg-zinc-900/40 border-zinc-200/40 dark:border-zinc-800/40 opacity-75 hover:opacity-100"
                           }`}
                         >
                           {/* 자켓 이미지 */}
@@ -532,8 +586,12 @@ export default function LevelDistributionPage() {
         }}
         song={modalSong}
         userScore={modalScore}
-        userScores={modalSong && playerData ? getUserScoresForSong(scoreIndex, modalSong) : undefined}
-        hasSyncedData={!!playerData}
+        userScores={
+          modalSong && activePlayerData
+            ? getUserScoresForSong(activeScoreIndex, modalSong)
+            : undefined
+        }
+        hasSyncedData={!!activePlayerData}
         initialDiff={modalDiff}
       />
 

@@ -1,15 +1,13 @@
 "use client";
 
-import { useState, useRef, useEffect, useMemo } from "react";
-import { toPng } from "html-to-image";
-import { onAuthStateChanged } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
+import { useState, useRef, useMemo } from "react";
 import Link from "next/link";
+import { toPng } from "html-to-image";
 
-import { auth, db } from "../../firebase";
 import SongCard from "../../components/SongCard";
 import { useDarkMode } from "../../hooks/useDarkMode";
 import { useSongDB } from "../../hooks/useSongDB";
+import { usePlayerData } from "../../hooks/usePlayerData";
 import {
   getConstant,
   calculateTrackRating,
@@ -17,43 +15,35 @@ import {
   getRatingTier,
   calculateAverageRating,
 } from "../../lib/rating";
+import { SAMPLE_PLAYER_DATA } from "../../lib/sampleProfile";
 import { getProxyUrl } from "../../lib/proxy";
-import type { PlayerData, ChartScore } from "../../lib/types";
+import type { ChartScore } from "../../lib/types";
 import Footer from "../../components/Footer";
 import BottomNav from "../../components/BottomNav";
 
 export default function ExportPage() {
-  const [playerData, setPlayerData] = useState<PlayerData | null>(null);
   const [showRating, setShowRating] = useState(true);
   const [showName, setShowName] = useState(true);
   const [showPlayCount, setShowPlayCount] = useState(true);
+  const [useSamplePreview, setUseSamplePreview] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportedImageUrl, setExportedImageUrl] = useState<string | null>(null);
   const { isDarkMode, toggleDarkMode } = useDarkMode();
   const { version: dbVersion } = useSongDB();
+  const { playerData, loading } = usePlayerData();
   const printRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        const docSnap = await getDoc(doc(db, "users", user.uid));
-        if (docSnap.exists()) {
-          setPlayerData(docSnap.data() as PlayerData);
-        }
-      }
-    });
-    return () => unsubscribe();
-  }, []);
+  const activePlayerData = playerData || (useSamplePreview ? SAMPLE_PLAYER_DATA : null);
 
   const ratingTier = useMemo(() => {
-    return getRatingTier(playerData?.rating || 0);
-  }, [playerData?.rating]);
+    return getRatingTier(activePlayerData?.rating || 0);
+  }, [activePlayerData?.rating]);
 
   const avgRating = useMemo(() => {
-    if (!playerData) return 0;
-    const all = [...(playerData.best || []), ...(playerData.new || [])];
+    if (!activePlayerData) return 0;
+    const all = [...(activePlayerData.best || []), ...(activePlayerData.new || [])];
     return calculateAverageRating(all);
-  }, [playerData, dbVersion]);
+  }, [activePlayerData, dbVersion]);
 
   const handleDownload = async () => {
     if (!printRef.current) return;
@@ -72,7 +62,7 @@ export default function ExportPage() {
       try {
         const link = document.createElement("a");
         link.href = dataUrl;
-        link.download = `chunishift_${playerData?.name || "rating"}_${Date.now()}.png`;
+        link.download = `chunishift_${activePlayerData?.name || "rating"}_${Date.now()}.png`;
         link.click();
       } catch (e) {
         console.warn("자동 다운로드 트리거 실패 (모바일 프리뷰 모달 사용 권장):", e);
@@ -176,20 +166,43 @@ export default function ExportPage() {
 
           <button
             onClick={handleDownload}
-            disabled={isExporting || !playerData}
+            disabled={isExporting || !activePlayerData}
             className="w-full flex justify-center items-center gap-2 bg-linear-to-r from-sky-500 to-indigo-600 hover:from-sky-600 hover:to-indigo-700 disabled:opacity-50 text-white font-black py-3 px-4 rounded-xl shadow-lg shadow-indigo-500/25 transition-all hover:scale-[1.02] cursor-pointer"
           >
             <span>{isExporting ? "⏳ 캡처 중..." : "📥 고화질 이미지 다운로드"}</span>
           </button>
 
-          <p className="text-[11px] text-zinc-400 text-center mt-3 leading-relaxed">
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 text-center mt-3 leading-relaxed">
             2배율(Retina) 고해상도 PNG 파일로 렌더링됩니다.
           </p>
         </aside>
 
         {/* 우측: 캔버스 출력 뷰포트 */}
-        {!playerData ? (
-          <div className="flex-1 p-16 text-center text-zinc-500">데이터를 불러오는 중입니다...</div>
+        {loading ? (
+          <div className="flex-1 p-16 text-center text-zinc-500 font-bold text-sm">
+            데이터를 불러오는 중입니다...
+          </div>
+        ) : !activePlayerData ? (
+          <div className="flex-1 p-10 sm:p-16 text-center bg-white/70 dark:bg-zinc-900/70 rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800">
+            <h1 className="text-xl font-black mb-2">사진관 — Best 30 / New 20 이미지 생성</h1>
+            <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 mb-5">
+              로그인하고 북마크릿을 실행하면 내 레이팅 기록 이미지를 저장할 수 있습니다.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <button
+                onClick={() => setUseSamplePreview(true)}
+                className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-zinc-950 text-xs font-black transition cursor-pointer"
+              >
+                👀 샘플 기록으로 미리보기
+              </button>
+              <Link
+                href="/"
+                className="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black transition"
+              >
+                로그인하고 내 기록 연동하기 →
+              </Link>
+            </div>
+          </div>
         ) : (
           <div className="flex-1 overflow-x-auto pb-6 w-full">
             {/* 모바일 가이드 */}
@@ -212,9 +225,9 @@ export default function ExportPage() {
                   <div className="flex justify-between items-center">
                     <div className="flex items-center gap-6">
                       <div className="w-24 h-24 bg-zinc-100 dark:bg-zinc-800 rounded-2xl border-2 border-zinc-200 dark:border-zinc-700 overflow-hidden shrink-0 flex justify-center items-center shadow-md">
-                        {playerData.characterImage ? (
+                        {activePlayerData.characterImage ? (
                           <img
-                            src={getProxyUrl(playerData.characterImage)}
+                            src={getProxyUrl(activePlayerData.characterImage)}
                             crossOrigin="anonymous"
                             alt="Character"
                             className="w-full h-full object-cover scale-110"
@@ -229,9 +242,9 @@ export default function ExportPage() {
                           <span className="text-xs font-black tracking-widest text-sky-500 uppercase">
                             CHUNITHM RECORD
                           </span>
-                          {playerData.honor && (
+                          {activePlayerData.honor && (
                             <span className="px-2 py-0.5 rounded text-[10px] font-black bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-300 border border-amber-300/60 dark:border-amber-700/60">
-                              {playerData.honor}
+                              {activePlayerData.honor}
                             </span>
                           )}
                         </div>
@@ -239,11 +252,11 @@ export default function ExportPage() {
                         {showName && (
                           <div className="flex items-center gap-3 mb-2">
                             <h1 className="text-3xl font-black tracking-wider text-zinc-900 dark:text-white">
-                              {playerData.name}
+                              {activePlayerData.name}
                             </h1>
-                            {playerData.classEmblem && (
+                            {activePlayerData.classEmblem && (
                               <img
-                                src={getProxyUrl(playerData.classEmblem)}
+                                src={getProxyUrl(activePlayerData.classEmblem)}
                                 crossOrigin="anonymous"
                                 alt="Class"
                                 className="h-7 object-contain drop-shadow-md"
@@ -254,9 +267,9 @@ export default function ExportPage() {
 
                         {showPlayCount && (
                           <div className="flex items-center gap-3 text-xs text-zinc-500 font-semibold">
-                            <span>Lv. {playerData.level}</span>
+                            <span>Lv. {activePlayerData.level}</span>
                             <span>•</span>
-                            <span>Play Count: {playerData.playCount || 0}</span>
+                            <span>Play Count: {activePlayerData.playCount || 0}</span>
                             <span>•</span>
                             <span>Avg Rating: {avgRating.toFixed(2)}</span>
                           </div>
@@ -272,7 +285,7 @@ export default function ExportPage() {
                         </span>
                       </div>
                       <div className={`text-4xl font-black tracking-tighter ${ratingTier.textClass}`}>
-                        {showRating && playerData.rating ? playerData.rating.toFixed(2) : "**.**"}
+                        {showRating && activePlayerData.rating ? activePlayerData.rating.toFixed(2) : "**.**"}
                       </div>
                     </div>
                   </div>
@@ -290,7 +303,7 @@ export default function ExportPage() {
                     </span>
                   </div>
                   <div className="grid grid-cols-5 gap-2.5">
-                    {playerData.best?.map((song: ChartScore, index: number) => {
+                    {activePlayerData.best?.map((song: ChartScore, index: number) => {
                       const constant = getConstant(song);
                       const trackRating = constant ? calculateTrackRating(constant, song.score) : 0;
                       const songMeta = findSongMeta(song);
@@ -321,7 +334,7 @@ export default function ExportPage() {
                     </span>
                   </div>
                   <div className="grid grid-cols-5 gap-2.5">
-                    {playerData.new?.map((song: ChartScore, index: number) => {
+                    {activePlayerData.new?.map((song: ChartScore, index: number) => {
                       const constant = getConstant(song);
                       const trackRating = constant ? calculateTrackRating(constant, song.score) : 0;
                       const songMeta = findSongMeta(song);
@@ -397,7 +410,7 @@ export default function ExportPage() {
             <div className="flex gap-2">
               <a
                 href={exportedImageUrl}
-                download={`chunishift_${playerData?.name || "rating"}_${Date.now()}.png`}
+                download={`chunishift_${activePlayerData?.name || "rating"}_${Date.now()}.png`}
                 className="flex-1 py-3 px-4 bg-linear-to-r from-sky-500 to-indigo-600 hover:from-sky-600 hover:to-indigo-700 text-white font-black rounded-xl text-center text-xs sm:text-sm shadow-md transition cursor-pointer"
               >
                 📥 파일로 다운로드

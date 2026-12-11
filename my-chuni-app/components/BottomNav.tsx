@@ -23,13 +23,14 @@ export default function BottomNav() {
             <Link
               key={item.href}
               href={item.href}
+              aria-current={isActive ? "page" : undefined}
               className={`flex flex-col items-center justify-center py-1 transition-colors ${
                 isActive
-                  ? "text-sky-500 dark:text-sky-400 font-black"
-                  : "text-zinc-500 dark:text-zinc-400 font-medium hover:text-zinc-800 dark:hover:text-zinc-200"
+                  ? "text-sky-600 dark:text-sky-400 font-black"
+                  : "text-zinc-600 dark:text-zinc-400 font-medium hover:text-zinc-900 dark:hover:text-zinc-200"
               }`}
             >
-              <span className={`text-lg transition-transform ${isActive ? "scale-110" : ""}`}>
+              <span aria-hidden="true" className={`text-lg transition-transform ${isActive ? "scale-110" : ""}`}>
                 {item.icon}
               </span>
               <span className="text-[10.5px] tracking-tight mt-0.5">

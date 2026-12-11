@@ -105,6 +105,15 @@ export default function SongDetailModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, song?.idx, song?.title, initialDiff]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !song) return null;
 
   const currentChart = song.charts ? song.charts[activeDiff] : null;
@@ -159,13 +168,16 @@ export default function SongDetailModal({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="song-detail-modal-title"
         className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl max-w-xl w-full p-5 sm:p-7 shadow-2xl relative my-8 animate-in fade-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 상단 닫기 버튼 */}
         <button
           onClick={onClose}
-          className="absolute top-5 right-5 w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 transition text-sm font-bold cursor-pointer"
+          className="absolute top-5 right-5 w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 flex items-center justify-center text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200 transition text-sm font-bold cursor-pointer"
           aria-label="닫기"
         >
           ✕
@@ -177,6 +189,8 @@ export default function SongDetailModal({
             {jacketSrc && imgStage < 2 ? (
               <img
                 src={jacketSrc}
+                width={96}
+                height={96}
                 crossOrigin="anonymous"
                 alt={song.title}
                 className="w-full h-full object-cover"
@@ -191,17 +205,28 @@ export default function SongDetailModal({
 
           <div className="flex-1 min-w-0 pr-6">
             <div className="flex items-center gap-1.5 flex-wrap mb-1.5">
-              <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-sky-100 dark:bg-sky-950 text-sky-600 dark:text-sky-400">
+              {song.isNew && (
+                <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-rose-500 text-white">
+                  NEW
+                </span>
+              )}
+              <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300">
                 {song.genre}
               </span>
+              {song.releaseVersion && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                  {song.releaseVersion.replace(/^CHUNITHM\s*/, "") || "CHUNITHM"}
+                </span>
+              )}
               {song.bpm ? (
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
+                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
                   BPM {song.bpm}
                 </span>
               ) : null}
             </div>
 
             <h3
+              id="song-detail-modal-title"
               className="text-lg sm:text-xl font-black text-zinc-900 dark:text-white leading-snug break-words"
               title={song.title}
             >

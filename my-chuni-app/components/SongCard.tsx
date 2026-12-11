@@ -84,13 +84,23 @@ function SongCardComponent({
   return (
     <div
       onClick={onClick}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
       role={onClick ? "button" : undefined}
       tabIndex={onClick ? 0 : undefined}
-      className={`group relative flex items-center gap-2 sm:gap-2.5 p-2 sm:p-2.5 rounded-xl bg-white/80 dark:bg-zinc-900/80 backdrop-blur-sm border ${style.border} ${style.glow} shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 overflow-hidden cursor-pointer select-none`}
+      className={`group relative flex items-center gap-2 sm:gap-2.5 p-2 sm:p-2.5 rounded-xl bg-white/80 dark:bg-zinc-900/80 backdrop-blur-sm border ${style.border} ${style.glow} shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 overflow-hidden cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500`}
     >
       {/* 순번 표시 */}
       {index != null && (
-        <span className="absolute top-1 left-1.5 text-[8.5px] font-mono font-bold text-zinc-400/80 dark:text-zinc-500/80 z-10 pointer-events-none">
+        <span className="absolute top-1 left-1.5 text-[8.5px] font-mono font-bold text-zinc-500 dark:text-zinc-400 z-10 pointer-events-none">
           #{index + 1}
         </span>
       )}
@@ -102,6 +112,8 @@ function SongCardComponent({
             src={jacketSrc}
             crossOrigin="anonymous"
             alt={song.title}
+            width={60}
+            height={60}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
             onError={() => setImgStage((prev) => prev + 1)}
             loading="lazy"

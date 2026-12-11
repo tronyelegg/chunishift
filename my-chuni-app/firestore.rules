@@ -7,10 +7,27 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
 
+    // 공개 프로필: 핸들 단위로 공개 동의(isPublic == true)된 문서만 비로그인 조회 허용
+    match /publicProfiles/{handle} {
+      allow read: if resource == null
+        || resource.data.isPublic == true
+        || (request.auth != null && resource.data.uid == request.auth.uid);
+
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && handle.matches('^[a-z0-9_-]{3,24}$');
+
+      allow update: if request.auth != null
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid;
+
+      allow delete: if request.auth != null
+        && resource.data.uid == request.auth.uid;
+    }
+
     // 그 외 접근은 기본 거부
     match /{document=**} {
       allow read, write: if false;
     }
   }
 }
-
